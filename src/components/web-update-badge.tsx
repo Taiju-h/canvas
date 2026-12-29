@@ -3,6 +3,7 @@ import {describeWebUpdate,hasNewerWebVersion,prepareWebUpdate} from '@/lib/web-u
 import {ensureOfflineShell} from '@/lib/offline-shell';
 import {fetchWithTimeout} from '@/lib/network';
 import {RefreshCw} from 'lucide-react';
+import {isIdleFor,whenIdle} from '@/lib/idle-sync';
 
 type Bridge={applyWebUpdate?:()=>void;activateWebUpdate?:()=>void;confirmWebUpdate?:(commit:string)=>void;getAppVersion?:()=>string};
 const appBridge=()=> (window as Window&{CanvasApp?:Bridge}).CanvasApp;
@@ -33,8 +34,8 @@ export default function UpdateBadge({floating=false}:{floating?:boolean}){
       finally{inflight=false;if(live)setChecking(false);}
     };
     checkRef.current=check;
-    const checkNow=()=>void check(),visible=()=>{if(document.visibilityState==='visible')checkNow();};
-    const retries=[800,10000,30000].map(delay=>setTimeout(checkNow,delay)),interval=setInterval(checkNow,5*60*1000);
+    const checkNow=()=>{if(isIdleFor())void check();},visible=()=>{if(document.visibilityState==='visible')checkNow();};
+    const initial=whenIdle(()=>void check()),interval=setInterval(checkNow,5*60*1000);
     const failed=(event:Event)=>fail((event as CustomEvent<string>).detail||'更新できませんでした');
     const progress=()=>{if(busy.current)watch();};
     const ready=async()=>{
@@ -51,7 +52,7 @@ export default function UpdateBadge({floating=false}:{floating?:boolean}){
     for(const event of ['online','pageshow','focus','canvas-app-resume'])addEventListener(event,checkNow);
     document.addEventListener('visibilitychange',visible);
     appBridge()?.confirmWebUpdate?.(import.meta.env.VITE_APP_COMMIT||'');
-    return()=>{live=false;controller.abort();retries.forEach(clearTimeout);clearInterval(interval);stopTimer();removeEventListener('canvas-update-ready',ready);removeEventListener('canvas-update-failed',failed);removeEventListener('canvas-update-progress',progress);for(const event of ['online','pageshow','focus','canvas-app-resume'])removeEventListener(event,checkNow);document.removeEventListener('visibilitychange',visible);};
+    return()=>{live=false;controller.abort();initial();clearInterval(interval);stopTimer();removeEventListener('canvas-update-ready',ready);removeEventListener('canvas-update-failed',failed);removeEventListener('canvas-update-progress',progress);for(const event of ['online','pageshow','focus','canvas-app-resume'])removeEventListener(event,checkNow);document.removeEventListener('visibilitychange',visible);};
   },[]);
   async function update(){
     if(busy.current)return;

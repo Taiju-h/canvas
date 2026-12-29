@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+/** Preserve line boundaries for text-only search and preview, without changing stored HTML. */
+function canvas_note_index_text(string $html): string
+{
+    $separated = preg_replace('~<br\s*/?>|</(?:p|div|li|h[1-6]|tr|blockquote|pre)\s*>~i', "\n", $html) ?? $html;
+    return trim(html_entity_decode(strip_tags($separated), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+}
+
 /** Optional notes index. Existing canvas_documents JSON remains the source of truth. */
 function canvas_notes_index(PDO $db, string $actor): array
 {
@@ -14,11 +21,11 @@ function canvas_notes_index(PDO $db, string $actor): array
         $content = json_decode($row['content_json'], true) ?: [];
         $meta = $content['note'] ?? [];
         unset($meta['sourceMarkdown'], $meta['organizationLog']);
-        $texts = [html_entity_decode(strip_tags((string)($content['fixedNote']['html'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8')];
-        foreach ($content['blocks'] ?? [] as $block) $texts[] = html_entity_decode(strip_tags((string)($block['html'] ?? $block['text'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $texts = [canvas_note_index_text((string)($content['fixedNote']['html'] ?? ''))];
+        foreach ($content['blocks'] ?? [] as $block) $texts[] = canvas_note_index_text((string)($block['html'] ?? $block['text'] ?? ''));
         foreach ($content['items'] ?? [] as $item) if (($item['kind'] ?? '') === 'text') $texts[] = (string)($item['text'] ?? '');
         foreach ($content['attachments'] ?? [] as $attachment) $texts[] = (string)($attachment['name'] ?? '');
-        $text = implode("\n", $texts);
+        $text = trim(implode("\n", $texts));
         $result[] = ['id' => $row['id'], 'title' => $row['title'], 'revision' => (int)$row['revision'],
             'updated_at' => (int)$row['updated_at'], 'note' => $meta,
             'excerpt' => mb_substr($text, 0, 160), 'searchText' => $text];
@@ -143,3 +150,4 @@ function canvas_note_workspace(PDO $db, string $actor, string $method): void
         canvas_json(['revision' => $body['revision'] + 1, 'categories' => array_values(array_unique($categories)), 'changed' => $changed]);
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
 }
+

@@ -1,0 +1,84 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES?process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES+'/playwright':'playwright');
+test('home, text-only editing, reminder and local-first restart',async()=>{
+  const accountId='home-fixture';
+  const makeRecord=(i)=>{
+    const id=i.toString(16).padStart(32,'0');
+    return {id,title:'メモ '+i,revision:1,updated_at:1000+i,content:{version:1,grid:'none',snap:false,items:[],layers:[{id:'ink',name:'描画',visible:true,locked:false,studioKind:'canvas'},{id:'layout',name:'レイアウト',visible:true,locked:false,studioKind:'layout'}],blocks:[{id:'block-'+i,layerId:'layout',x:150,y:220,w:350,h:140,html:'<p>自由配置の文章 '+i+'</p>'}],fixedNote:{html:'<p>本文 '+i+'</p>',visible:true,locked:false},note:{category:'漫画',tags:['アイデア'],pinned:i===1},attachments:[]}};
+  };
+  const docs=new Map(Array.from({length:56},(_,i)=>{const d=makeRecord(i+1);return[d.id,d];}));
+  let sessionRequests=0,writes=0;
+  const server=http.createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://localhost');
+    const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
+    if(url.pathname==='/canvas/api.php'){
+      const api=url.searchParams.get('path');
+      if(api==='/api/session'){sessionRequests++;return json({authenticated:true,accountId,csrfToken:'fixture'});}
+      if(api==='/api/note-workspace')return json({categories:['漫画'],revision:1});
+      if(api==='/api/notes-index')return json({documents:[...docs.values()].map(d=>({id:d.id,title:d.title,revision:d.revision,updated_at:d.updated_at,note:d.content.note,excerpt:d.content.fixedNote.html.replace(/<[^>]*>/g,'')+'\n'+d.content.blocks[0]?.html.replace(/<[^>]*>/g,''),searchText:d.content.fixedNote.html+' '+d.content.blocks[0]?.html})),hasMore:false});
+      if(api==='/api/documents'&&req.method==='POST'){const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());const id='a'.repeat(32);docs.set(id,{...data,id,revision:1,updated_at:Date.now()});return json({id,revision:1,updated_at:Date.now()});}
+      const match=/^\/api\/documents\/([a-f0-9]{32})$/.exec(api||'');
+      if(match){const d=docs.get(match[1]);if(!d)return json({error:'not found'},404);if(req.method==='PUT'){const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());const next={...d,...data,revision:d.revision+1,updated_at:Date.now()};docs.set(d.id,next);writes++;return json({id:d.id,revision:next.revision,updated_at:next.updated_at});}return json(d);}
+      return json({});
+    }
+    const root=path.resolve(__dirname,'../public/canvas');
+    const file=url.pathname==='/sw.js'?path.resolve(__dirname,'../public/sw.js'):path.resolve(root,decodeURIComponent(url.pathname).replace(/^\/(?:canvas\/)?/,'')||'index.html');
+    if(!file.startsWith(path.resolve(__dirname,'../public')+'/')){res.writeHead(403);return res.end();}
+    const mime={'.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
+    try{const bytes=fs.readFileSync(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'text/html'});res.end(bytes);}catch{res.writeHead(404);res.end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;try{browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage']});}catch(error){server.close();throw error;}
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));page.setDefaultTimeout(12000);
+  try{
+    const url='http://127.0.0.1:'+server.address().port+'/canvas/';
+    await page.goto(url);
+    const home=page.getByLabel('メモのホーム',{exact:true});
+    await home.locator('.kn-home-row').last().waitFor();
+    assert.equal(await home.locator('.kn-home-row').count(),51);
+    assert.equal(await home.locator('.kn-home-pin.is-pinned').count(),1);
+    const search=home.getByRole('searchbox');await search.fill('自由配置の文章 2');
+    await home.locator('.kn-home-open').filter({hasText:'メモ 2'}).first().waitFor();
+    await search.fill('本文 3');
+    await home.locator('.kn-home-open').filter({hasText:'メモ 3'}).last().waitFor();
+    await search.fill('');await home.locator('.kn-home-open').filter({has:page.getByText('メモ 1',{exact:true})}).click();
+    const body=page.getByLabel('固定ノート本文',{exact:true});
+    await body.waitFor();assert.match(await body.innerText(),/本文 1/);
+    const text=page.locator('.kn-simple-text-parts .note-content');await text.fill('配置を変えずに修正');
+    await page.getByRole('button',{name:'自由レイアウト',exact:true}).click();
+    const block=page.locator('[data-note-block="block-1"]');
+    assert.match(await block.getAttribute('style'),/left: 150px/);
+    assert.match(await block.getAttribute('style'),/top: 220px/);
+    assert.match(await block.innerText(),/配置を変えずに修正/);
+    await page.getByRole('button',{name:'テキスト',exact:true}).click();
+    await page.getByRole('button',{name:'リマインダーを設定',exact:true}).click();
+    await page.locator('input[type=datetime-local]').fill('2030-12-30T09:00');
+    await page.getByRole('button',{name:'設定',exact:true}).click();
+    await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    await home.waitFor();
+    await home.getByRole('button',{name:'リマインダー',exact:true}).click();
+    assert.equal(await home.locator('.kn-home-row').count(),1);
+    await page.waitForFunction(()=>!!document.querySelector('.kn-home-row'));
+    const before=sessionRequests;
+    await page.reload();await home.waitFor();
+    await home.locator('.kn-home-open').filter({hasText:'メモ 1'}).first().waitFor();
+    assert.equal(sessionRequests,before,'cached start must not await a session request');
+    await home.locator('.kn-home-open').filter({hasText:'メモ 1'}).first().click();
+    assert.match(await page.locator('.kn-simple-text-parts .note-content').innerText(),/配置を変えずに修正/);
+    // Session reconnection must not reset the active editor or lose the pending memo.
+    await page.waitForFunction(()=>!document.querySelector('.kn-local-status'),{},{timeout:25000});
+    assert.ok(sessionRequests>before,'idle connection should eventually run');
+    assert.match(await page.locator('.kn-simple-text-parts .note-content').innerText(),/配置を変えずに修正/);
+    await page.waitForFunction(()=>!!document.querySelector('.notes-fixed-editor'));
+    await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    await home.getByRole('button',{name:'新しいメモ',exact:true}).click();
+    await page.waitForFunction(()=>{const el=document.querySelector('.kn-simple-text-parts .notes-fixed-editor');return !!el&&el.getBoundingClientRect().height>400;});
+    await body.fill('新しい漫画のアイデア');
+    assert.equal(await page.getByRole('textbox',{name:'メモのタイトル'}).inputValue(),'新しい漫画のアイデア');
+    assert.deepEqual(errors,[]);
+    console.log('PASS: home pins/recent, full search, text-only coordinates, reminder, cached start',writes);
+  }finally{await ctx.close();await browser.close();server.close();}
+});

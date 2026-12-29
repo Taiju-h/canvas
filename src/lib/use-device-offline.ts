@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ensureOfflineShell} from './offline-shell';
 import {networkAvailable} from './network';
+import {whenIdle} from './idle-sync';
 import type {useNotes} from './use-notes';
 
 export type OfflineProgress={done:number;total:number;files:number;errors:number};
@@ -40,8 +41,8 @@ export function useDeviceOffline(store:ReturnType<typeof useNotes>,accountId:str
   const prepareRef=useRef(prepare);prepareRef.current=prepare;
   useEffect(()=>{
     const changed=()=>{setOnline(networkAvailable());if(networkAvailable()){attempted.current='';setGeneration(n=>n+1);}else{setReady(false);setMessage('通信なしで、端末に保存したノートと画像を使えます');}};
-    addEventListener('online',changed);addEventListener('offline',changed);
-    return()=>{removeEventListener('online',changed);removeEventListener('offline',changed);};
+    addEventListener('kaerunote-session-online',changed);addEventListener('online',changed);addEventListener('offline',changed);
+    return()=>{removeEventListener('kaerunote-session-online',changed);removeEventListener('online',changed);removeEventListener('offline',changed);};
   },[]);
   useEffect(()=>{
     if(!enabled||!store.indexReady)return;
@@ -50,8 +51,7 @@ export function useDeviceOffline(store:ReturnType<typeof useNotes>,accountId:str
     setReady(false);
     // Debounce editing and large imports; a failed pass is retried explicitly
     // or on the next connection/change, never in a tight background loop.
-    const timer=setTimeout(()=>void prepareRef.current(),2000);
-    return()=>clearTimeout(timer);
+    return whenIdle(()=>void prepareRef.current());
   },[enabled,store.indexReady,signature,online,accountId,generation]);
   return{working,progress,message,ready,generation,prepare,online};
 }

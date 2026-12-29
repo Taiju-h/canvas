@@ -53,7 +53,8 @@ import {useTouchButtons} from '@/lib/use-touch-buttons';
 import {canvasLayerClipboard,moveCanvasLayer} from '@/lib/canvas-layer';
 import {clipboardRaster} from '@/lib/clipboard-raster';
 import DeviceRecoveryDialog from './device-recovery-dialog';
-import {Database} from 'lucide-react';
+import {Database,Bell} from 'lucide-react';
+import NoteHome from './note-home';
 
 function LegacyImage({docId,imageId,x,y,w,h}:{docId:string;imageId:string;x:number;y:number;w:number;h:number}) {
   const [url,setURL]=useState('');
@@ -225,6 +226,8 @@ function savePreference(key:string,value:string){try{localStorage.setItem(key,va
 function storedSidebar(){try{return localStorage.getItem('canvas-notes-sidebar')!=='closed' && innerWidth>760;}catch{return innerWidth>760;}}
 export default function NotesWorkspace({accountId,sharedAccess,privateSession,onPrivateRevoked}:{accountId:string;sharedAccess?:SharedAccess;privateSession?:Session;onPrivateRevoked?:()=>void}){
   const notes=useNotes(accountId,sharedAccess);const {record}=notes;
+  const [homeOpen,setHomeOpen]=useState(()=>!sharedAccess&&new URL(location.href).searchParams.get('view')!=='organize');
+  const [reminderOpen,setReminderOpen]=useState(false);const [reminderDraft,setReminderDraft]=useState('');
   const [devicesOpen,setDevicesOpen]=useState(false);
   const [recoveryOpen,setRecoveryOpen]=useState(false);
   const deviceOffline=useDeviceOffline(notes,accountId,!sharedAccess&&!recoveryOpen&&!notes.list.some(n=>n.note?.importState==='pending'));
@@ -254,7 +257,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   const [shareError,setShareError]=useState('');
   const [shareCopied,setShareCopied]=useState(false);
   const lastShareDoc=useRef('');
-  const [sidebar,setSidebar]=useState(()=>sharedAccess||preference('kn-workspace-view','memo')==='drawing'?false:storedSidebar());
+  const [sidebar,setSidebar]=useState(false);
   const [screenFullscreen,setScreenFullscreenState]=useState(isScreenFullscreen);
   useEffect(()=>{const changed=()=>setScreenFullscreenState(isScreenFullscreen());document.addEventListener('fullscreenchange',changed);window.addEventListener('canvas-fullscreen-change',changed);return()=>{document.removeEventListener('fullscreenchange',changed);window.removeEventListener('canvas-fullscreen-change',changed);};},[]);
   // The wide chooser is temporary navigation, never a restored editing layout.
@@ -296,10 +299,10 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   const [shortcutHelp,setShortcutHelp]=useState(false);const spaceTool=useRef<typeof tool|null>(null);const pasteAtOrigin=useRef(false);const pastingSelection=useRef(false);const clipboardSequence=useRef({text:'',count:0});
   const [eraserMode,setEraserMode]=useState<EraserMode>('circle');const [eraserSize,setEraserSize]=useState(32);
   const [eraserCursor,setEraserCursor]=useState<Point|null>(null);const [lassoDraft,setLassoDraft]=useState<Point[]>([]);const [canvasSelection,setCanvasSelection]=useState<InkSelection|null>(null);
-  const [workspaceView,setWorkspaceView]=useState<'memo'|'drawing'>(()=>preference('kn-workspace-view','memo')==='drawing'?'drawing':'memo');
+  const [workspaceView,setWorkspaceView]=useState<'memo'|'drawing'>('memo');
   const memoPanels=useRef({sidebar:storedSidebar(),layersOpen:true});
   useEffect(()=>{savePreference('kn-workspace-view',workspaceView);},[workspaceView]);
-  const [activeLayer,setActiveLayer]=useState('');const [layersOpen,setLayersOpen]=useState(()=>preference('kn-workspace-view','memo')!=='drawing');const [sheetSelection,setSheetSelection]=useState<CellRange|undefined>();const [sheetPreviewOpen,setSheetPreviewOpen]=useState(false);const [chartOpen,setChartOpen]=useState(false);const [chartType,setChartType]=useState<ChartItem['type']>('bar');const [chartLayer,setChartLayer]=useState('');const [draftShape,setDraftShape]=useState<Item|null>(null);
+  const [activeLayer,setActiveLayer]=useState('');const [layersOpen,setLayersOpen]=useState(false);const [sheetSelection,setSheetSelection]=useState<CellRange|undefined>();const [sheetPreviewOpen,setSheetPreviewOpen]=useState(false);const [chartOpen,setChartOpen]=useState(false);const [chartType,setChartType]=useState<ChartItem['type']>('bar');const [chartLayer,setChartLayer]=useState('');const [draftShape,setDraftShape]=useState<Item|null>(null);
   const [selected,setSelected]=useState('');const [activeAnchor,setActiveAnchor]=useState<ActiveAnchor|null>(null);const [activeSegment,setActiveSegment]=useState<ActiveAnchor|null>(null);const [multiSelected,setMultiSelected]=useState<string[]>([]);const [multiMode,setMultiMode]=useState(false);const [hoveredShape,setHoveredShape]=useState('');const [overlapItems,setOverlapItems]=useState<string[]>([]);const [overlapAt,setOverlapAt]=useState<Point|null>(null);const [overlapOpen,setOverlapOpen]=useState(false);const [fineX,setFineX]=useState(0);const [fineY,setFineY]=useState(0);const [fineAngle,setFineAngle]=useState(0);const [focus,setFocus]=useState('');const [settings,setSettings]=useState(false);const [scale,setScale]=useState(1);
   const [layerProperties,setLayerProperties]=useState('');
   const layerImportTarget=useRef<{id:string;docId:string}|null>(null);
@@ -348,13 +351,14 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     // Never replace locally queued changes with a server response on startup.
     let live=true;
     const offline=loadOfflineWorkspace(accountId);setWorkspace(offline);workspaceRef.current=offline;
-    void api('/api/note-workspace').then(r=>r.json()).then((remote:{categories:string[];revision:number})=>{
+    const connected=()=>{void api('/api/note-workspace').then(r=>r.json()).then((remote:{categories:string[];revision:number})=>{
       if(!live)return;
       const current=workspaceRef.current;
       if(current.pending.length)return;
       updateWorkspace({categories:categoryPaths(remote.categories),revision:remote.revision,pending:[],updatedAt:Date.now()});
-    }).catch(()=>{});
-    return()=>{live=false;};
+    }).catch(()=>{});};
+    if(networkAvailable())connected();addEventListener('kaerunote-session-online',connected);
+    return()=>{live=false;removeEventListener('kaerunote-session-online',connected);};
   },[accountId]);
   useEffect(()=>{
     if(!sidebarMenuOpen)return;
@@ -388,10 +392,10 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     if(innerWidth>760||(!changedDocument&&!changedWidth)||action.current)return;
     const b=d.content.blocks?.[0];if(b){const next=Math.max(.2,Math.min(1,viewportWidth/(b.x+b.w+36)));scaleRef.current=next;setScale(next);}
   };const frame=requestAnimationFrame(fit);addEventListener('resize',fit);return()=>{cancelAnimationFrame(frame);removeEventListener('resize',fit);};},[record?.id]);
-  function commit(next:NoteDoc, history=true){if(organizing||current.current?.content.note?.trashedAt||current.current?.content.note?.importState==='pending')return;const before=current.current?.content;if(!before)return;if(history){undoStack.current=[...undoStack.current.slice(-39),before];redoStack.current=[];}const title=current.current?.title==='新しいメモ' ? (next.blocks||[]).map(b=>plainText(b.html)).join(' ').trim().slice(0,60)||undefined : undefined;notes.change(next,title);redraw(v=>v+1);}
+  function commit(next:NoteDoc, history=true){if(organizing||current.current?.content.note?.trashedAt||current.current?.content.note?.importState==='pending')return;const before=current.current?.content;if(!before)return;if(history){undoStack.current=[...undoStack.current.slice(-39),before];redoStack.current=[];}const title=next.note?.autoTitle||next.note?.autoTitle===undefined&&current.current?.title==='新しいメモ' ? [plainText(next.fixedNote?.html||''),...(next.blocks||[]).map(b=>plainText(b.html))].map(t=>t.trim()).filter(Boolean).join(' ').split(/\n/)[0].slice(0,60)||'新しいメモ' : undefined;notes.change(next,title);redraw(v=>v+1);}
   function updateBlock(id:string,html:string,height:number){const d=current.current?.content;if(!d)return;const b=d.blocks?.find(b=>b.id===id);if(!b||b.html===html)return;
     const newGroup=!typing.current||typing.current.id!==id||Date.now()-typing.current.at>1200;
-    typing.current={id,at:Date.now()};commit({...d,blocks:d.blocks?.map(b=>b.id===id?{...b,html,h:height}:b)},newGroup);}
+    typing.current={id,at:Date.now()};commit({...d,blocks:d.blocks?.map(b=>b.id===id?{...b,html,h:workspaceMode==='note'&&!sharedAccess?b.h:height}:b)},newGroup);}
   function undo(){setCanvasSelection(null);setSelected('');setMultiSelected([]);setActiveAnchor(null);setActiveSegment(null);if(organizing||meta.trashedAt)return;const d=current.current?.content;const previous=undoStack.current.pop();if(!d||!previous)return;redoStack.current.push(d);setFocus('');(document.activeElement as HTMLElement)?.blur();notes.change(previous);redraw(v=>v+1);}
   function redo(){setCanvasSelection(null);setSelected('');setMultiSelected([]);setActiveAnchor(null);setActiveSegment(null);if(organizing||meta.trashedAt)return;const d=current.current?.content;const next=redoStack.current.pop();if(!d||!next)return;undoStack.current.push(d);setFocus('');(document.activeElement as HTMLElement)?.blur();notes.change(next);redraw(v=>v+1);}
   function toggleSidebar(){if(sharedAccess)return;setWorkspaceMenu(null);setSidebarMenuOpen(false);setCategoryBrowserOpen(false);if(focusMode){setFocusMode(false);setLayersOpen(focusRestore.current.layersOpen);setDrawer('');}setSidebar(old=>{const next=!old;try{localStorage.setItem('canvas-notes-sidebar',next?'open':'closed');}catch{}return next;});}
@@ -1413,10 +1417,12 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     .sort((a,b)=>Number(!!b.note?.pinned)-Number(!!a.note?.pinned)||b.updated_at-a.updated_at);
   function navigateCategory(path:string){setCategoryBrowserOpen(true);setCategory(path);setTrash(false);setQuery('');setTag('');}
   function collapseCategoryBrowser(){setCategoryBrowserOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.notes-category-open')?.focus({preventScroll:true}));}
-  function finishNoteSelection(){if(workspaceView==='drawing'){setCategoryBrowserOpen(false);setWorkspaceMode('canvas');setTool('pen');}else useNoteLayer();if(sidebarAutoClose)setSidebar(false);requestAnimationFrame(()=>requestAnimationFrame(()=>{const active=document.activeElement;if(workspaceView==='drawing'||active&&active!==document.body&&!active.classList.contains('notes-fixed-editor'))return;document.querySelector<HTMLElement>('.notes-fixed-editor[contenteditable=true]')?.focus();}));}
-  async function openNote(id:string){(document.activeElement as HTMLElement)?.blur();if(await notes.open(id))finishNoteSelection();}
-  async function createNote(){try{(document.activeElement as HTMLElement)?.blur();await notes.persistPending();setTrash(false);setQuery('');setTag('');const next=notesNew();await notes.create(next);finishNoteSelection();}catch(error){notes.setError(String(error));}}
-  function notesNew(){const next=blankNote();next.note={category,tags:[]};return next;}
+  function finishNoteSelection(){setHomeOpen(false);if(workspaceView==='drawing'){setCategoryBrowserOpen(false);setWorkspaceMode('canvas');setTool('pen');}else useNoteLayer();if(sidebarAutoClose)setSidebar(false);requestAnimationFrame(()=>requestAnimationFrame(()=>{const active=document.activeElement;if(workspaceView==='drawing'||active&&active!==document.body&&!active.classList.contains('notes-fixed-editor'))return;document.querySelector<HTMLElement>('.notes-fixed-editor[contenteditable=true]')?.focus();}));}
+  async function openNote(id:string){(document.activeElement as HTMLElement)?.blur();if(await notes.open(id)){if(homeOpen){setWorkspaceView('memo');setSidebar(false);setLayersOpen(false);useNoteLayer();setHomeOpen(false);}else finishNoteSelection();}}
+  async function returnHome(){try{(document.activeElement as HTMLElement)?.blur();await notes.persistPending();setSettings(false);setCategoryBrowserOpen(false);setWorkspaceMenu(null);setFocusMode(false);setHomeOpen(true);const url=new URL(location.href);url.searchParams.delete('d');history.replaceState(null,'',url);}catch(error){notes.setError(String(error));}}
+  function openReminder(){const due=meta.due?new Date(meta.due):null;setReminderDraft(due&&Number.isFinite(due.getTime())?new Date(due.getTime()-due.getTimezoneOffset()*60000).toISOString().slice(0,16):'');setReminderOpen(true);}
+  async function createNote(){try{(document.activeElement as HTMLElement)?.blur();await notes.persistPending();setTrash(false);setQuery('');setTag('');const next=notesNew();if(homeOpen)next.note={category:'',tags:[],autoTitle:true};await notes.create(next);if(homeOpen){setWorkspaceView('memo');setSidebar(false);setLayersOpen(false);useNoteLayer();setHomeOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLElement>('.notes-fixed-editor[contenteditable=true]')?.focus());}else finishNoteSelection();}catch(error){notes.setError(String(error));}}
+  function notesNew(){const next=blankNote();next.note={category,tags:[],autoTitle:true};return next;}
   const browsingNotes=categoryBrowserOpen&&!trash;
   function noteList(){return <div className="notes-list">{filtered.map(n=><button key={n.id} className={`notes-list-item ${n.id===record?.id?'active':''}`} disabled={importing||attaching||notes.busy||organizing} onClick={()=>void openNote(n.id)}>
     <strong><FileText size={17}/>{n.note?.pinned&&<Pin size={13}/>} {n.title||'新しいメモ'}</strong><p>{searching?searchExcerpt(n.searchText||n.excerpt||'',query):n.excerpt||'テキストのないメモ'}</p><footer><time>{new Date(n.updated_at).toLocaleDateString('ja-JP',{month:'short',day:'numeric'})}</time><span title={n.note?.category}>{n.note?.category||'未分類'}</span>{n.note?.importState==='pending'&&<em>取込途中</em>}</footer></button>)}
@@ -1568,7 +1574,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     scaleRef.current=next;setScale(next);requestAnimationFrame(()=>el.scrollTo(Math.max(0,left*next-24),Math.max(0,top*next-24)));
   }
   useEffect(()=>{const el=scroll.current;if(!el)return;const wheel=(e:WheelEvent)=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const r=el.getBoundingClientRect();zoomTo(scaleRef.current*Math.exp(-e.deltaY*.005),{x:e.clientX-r.left,y:e.clientY-r.top});};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);},[]);
-  useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='f'){e.preventDefault();setSidebar(true);setSearchScope('all');requestAnimationFrame(()=>searchInput.current?.focus());}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);},[]);
+  useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='f'){e.preventDefault();if(homeOpen){document.querySelector<HTMLInputElement>('.kn-home-search input')?.focus();return;}setSidebar(true);setSearchScope('all');requestAnimationFrame(()=>searchInput.current?.focus());}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);},[homeOpen]);
   let width=1800,height=1400;
   for(const b of doc?.blocks||[]){width=Math.max(width,b.x+b.w+160);height=Math.max(height,b.y+(sizes[b.id]||b.h)+300);}
   for(const i of doc?.items||[]){width=Math.max(width,i.x+Math.abs(i.w)+160);height=Math.max(height,i.y+Math.abs(i.h)+300);}
@@ -1587,16 +1593,18 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
       <polyline points={stroke(value.points)} stroke="transparent" strokeWidth={Math.max(18,value.width)} pointerEvents={workspaceMode==='layout'&&(tool==='select'||tool==='vertex'||tool==='magic')||tool==='eraser'?'stroke':'none'}/>
     </g>;
   }
-  return <main data-workspace-mode={workspaceMode} className={`notes-app view-${workspaceView} ${focusMode?'is-focus-view':''} ${!sharedAccess&&sidebar?'sidebar-open':''} ${sharedAccess?'notes-shared-board':''} ${organizerOpen?'is-organizing-pages':''}`}
+  return <main data-workspace-mode={workspaceMode} className={`notes-app ${!sharedAccess?'kn-simple-edit':''} ${homeOpen?'kn-home-visible':''} view-${workspaceView} ${focusMode?'is-focus-view':''} ${!sharedAccess&&sidebar?'sidebar-open':''} ${sharedAccess?'notes-shared-board':''} ${organizerOpen?'is-organizing-pages':''}`}
     onPointerDownCapture={event=>{const element=event.target as HTMLElement;if(element.closest?.('.notes-fixed-editor,.note-content')&&record)lastLinkElement.current={docId:record.id,element};touchButtons.onPointerDownCapture(event);if(event.button===2){event.preventDefault();event.stopPropagation();}}}
     onPointerMoveCapture={touchButtons.onPointerMoveCapture} onPointerUpCapture={touchButtons.onPointerUpCapture} onPointerCancelCapture={touchButtons.onPointerCancelCapture} onClickCapture={touchButtons.onClickCapture} onContextMenuCapture={touchButtons.onContextMenuCapture}
-    onContextMenu={event=>{if(organizerOpen||referenceView)return;event.preventDefault();openWorkspaceMenu(event.target as Element,event.clientX,event.clientY);}}>
+    onContextMenu={event=>{if(homeOpen||organizerOpen||referenceView)return;event.preventDefault();openWorkspaceMenu(event.target as Element,event.clientX,event.clientY);}}>
     {workspaceMenu&&<WorkspaceContextMenu point={workspaceMenu} items={workspaceMenuItems()} onClose={()=>setWorkspaceMenu(null)}/>}
+    {homeOpen&&<NoteHome rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')}/>}
     <header className="notes-header notes-header-compact">
+      {!sharedAccess&&<button className="notes-header-icon" aria-label="ホームへ戻る" title="ホームへ戻る" disabled={importing||attaching||organizing||notes.busy} onClick={()=>void returnHome()}><ChevronLeft size={22}/></button>}
       {!sharedAccess&&<button className="notes-header-icon notes-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'} aria-expanded={sidebar} aria-controls="notes-file-navigation" title={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'}>{sidebar?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button>}
       <strong className="notes-brand">Kaeru<span>Note</span></strong>
       <span className="notes-header-divider"/>
-      <input aria-label="メモのタイトル" placeholder="新しいメモ" value={record?.title||''} maxLength={80} disabled={!record||notes.busy||importing||organizing||!!meta.trashedAt||meta.importState==='pending'} onChange={e=>doc&&notes.change(doc,e.target.value)}/>
+      <input aria-label="メモのタイトル" placeholder="新しいメモ" value={record?.title||''} maxLength={80} disabled={!record||notes.busy||importing||organizing||!!meta.trashedAt||meta.importState==='pending'} onChange={e=>doc&&notes.change({...doc,note:{...meta,autoTitle:false}},e.target.value)}/>
       <div className="notes-header-actions">
         <UpdateBadge/>
         <button className="notes-header-icon" title={screenFullscreen?'全画面を解除':'全画面にする'} aria-label={screenFullscreen?'全画面を解除':'全画面にする'} aria-pressed={screenFullscreen} onClick={()=>void setScreenFullscreen(!screenFullscreen).catch(error=>notes.setError(error instanceof Error?error.message:'全画面表示を変更できません'))}>{screenFullscreen?<Minimize2 size={18}/>:<Maximize2 size={18}/>}</button>
@@ -1607,6 +1615,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
             <button className={'kn-offline-indicator'+(deviceOffline.ready?' is-ready':'')} onClick={()=>showReferences('downloads')} aria-label="端末への保存状況を開く" title={deviceOffline.message}><FileDown size={15}/><span>{deviceOffline.working?'端末に保存中':deviceOffline.ready?'端末保存済み':deviceOffline.online?'端末保存':'オフライン'}</span></button>
             {privateSession?<button className="notes-header-share" onClick={()=>setDevicesOpen(true)} aria-label="自分の端末を管理" title="個人専用・登録した端末"><Settings2 size={16}/><span>自分の端末</span></button>:<button className="notes-header-share" disabled={!record||record.id.startsWith('local-')||notes.conflict} onClick={()=>setShareOpen(true)} aria-label="作品を共有" title="リンクを発行して共同編集"><Share2 size={16}/><span>共有</span></button>}
           </>}
+        {!sharedAccess&&record&&<><button className="notes-header-icon" title="ピン留め" aria-label={meta.pinned?'ピン留めを解除':'ピン留め'} aria-pressed={!!meta.pinned} disabled={!!meta.trashedAt||organizing||notes.busy} onClick={()=>changeMeta({pinned:!meta.pinned})}><Pin size={18}/></button><button className="notes-header-icon" title="リマインダー" aria-label="リマインダーを設定" aria-pressed={!!meta.due} disabled={!!meta.trashedAt||organizing||notes.busy} onClick={openReminder}><Bell size={18}/></button></>}
         <span className="notes-save-status" role="status" title={attaching?'添付を送信中…':notes.status}>{attaching?'添付中':notes.status}</span>
         <button className="notes-header-icon" onClick={()=>void notes.save()} disabled={!record} title="今すぐ保存" aria-label="保存" aria-keyshortcuts="Control+s Meta+s"><Save size={18}/></button>
         {!sharedAccess&&<button className="notes-header-icon" onClick={()=>setSettings(!settings)} aria-label="環境設定と書き出し" title="環境設定" aria-expanded={settings}><Settings2 size={19}/></button>}
@@ -1646,6 +1655,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         {noteList()}</div></div>}
       </ResizableNoteSidebar></>}
       <section className="notes-editor"><div className="notes-editor-main">
+        {!sharedAccess&&record&&<nav className="kn-simple-modes" aria-label="編集モード"><button className={workspaceMode==='note'?'active':''} onClick={()=>{setWorkspaceView('memo');useNoteLayer();}}><Type size={17}/>テキスト</button><button className={workspaceMode==='layout'?'active':''} onClick={()=>chooseTool('select')}><Box size={17}/>自由レイアウト</button><button className={workspaceMode==='canvas'?'active':''} onClick={()=>chooseTool('pen')}><Pencil size={17}/>手書き</button><button className={workspaceMode==='excel'?'active':''} onClick={useSheetLayer}>Excel</button>{workspaceMode==='note'&&<button onClick={()=>toggleFocusMode()}><Maximize2 size={16}/>集中表示</button>}{workspaceMode==='note'&&layerToggle()}</nav>}
         {!focusMode&&!layersOpen&&<div className="notes-collapsed-dock-actions"><button onClick={()=>setLayerProperties(workspaceMode==='note'?'note':activeLayer)} disabled={!record}>プロパティ</button>{layerToggle()}</div>}
         {workspaceView==='drawing'&&!focusMode&&(workspaceMode==='canvas'||workspaceMode==='layout')&&<div className="notes-drawing-ribbon"><div className="notes-drawing-toolbar" role="toolbar" aria-label="お絵かきツール" inert={!record||notes.busy||importing||organizing||!!meta.trashedAt||meta.importState==='pending'}>
           {modePicker()}
@@ -1838,7 +1848,11 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
           </nav>
           <div className="notes-stage-center">
             <div ref={scroll} className="notes-scroll" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const files=Array.from(e.dataTransfer.files);const images=files.filter(file=>file.type.startsWith('image/'));if(images.length===files.length&&files.length)void placeImages(images);else void attach(files);}}>
-              {!record?<div className="notes-welcome"><h2>メモを準備しています</h2><p>文章も、手書きも、ここに。</p><button onClick={()=>void createNote()}>新しいメモを作る</button></div>:<div className="notes-surface" style={{width:Math.max(width*scale,scroll.current?.clientWidth||0),height:Math.max(height*scale,fixedHeight)}}>
+              {!record?<div className="notes-welcome"><h2>メモを準備しています</h2><p>文章も、手書きも、ここに。</p><button onClick={()=>void createNote()}>新しいメモを作る</button></div>:!sharedAccess&&workspaceMode==='note'?<div className="kn-simple-text-parts">
+              <FixedNoteLayer docId={record.id} onNavigate={id=>void openNote(id)} onDownloadFile={saveAttachment} html={fixedNote.html} visible={true} locked={fixedNote.locked||!!meta.trashedAt||organizing||importing||notes.busy||meta.importState==='pending'} active={true} onChange={updateFixedNote} onPaste={files=>void attach(files)}/>
+              {!!doc?.blocks?.length&&<span className="kn-simple-text-label">レイアウト内のテキスト</span>}
+              {[...(doc?.blocks||[])].sort((a,b)=>a.y-b.y||a.x-b.x).map(b=><EditableBlock key={b.id} docId={record.id} block={b} readOnly={!!doc?.layers.find(l=>l.id===b.layerId)?.locked||!!meta.trashedAt||organizing||importing||notes.busy||meta.importState==='pending'} selected={false} focused={false} onFocus={()=>setFocus(b.id)} onChange={(html)=>updateBlock(b.id,html,b.h)} onDrag={()=>{}} onSize={()=>{}} onPaste={files=>void attach(files)} onNavigate={id=>void openNote(id)} onDownloadFile={saveAttachment}/>)}
+              </div>:<div className="notes-surface" style={{width:Math.max(width*scale,scroll.current?.clientWidth||0),height:Math.max(height*scale,fixedHeight)}}>
                 <div ref={plane} className={`notes-plane tool-${tool}`} tabIndex={0} style={{...gridStyle(doc),width,height,transform:`scale(${scale})`,pointerEvents:notes.busy||importing||organizing||meta.trashedAt||meta.importState==='pending'?'none':undefined}}
                   onPasteCapture={pasteWorkspace} onClickCapture={e=>{if(suppressClick.current){e.preventDefault();e.stopPropagation();suppressClick.current=false;}}} onPointerLeave={()=>{if(!action.current)setEraserCursor(null);}} onPointerDownCapture={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)}>
                   <SpreadsheetLayer sheet={sheetForView} active={tool==='sheet'} selection={sheetSelection} onChange={updateSheet} onSelect={setSheetSelection}/>
@@ -1993,6 +2007,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         {meta.sourceNotebook&&<p>元のノートブック<br/>{meta.sourceNotebook}</p>}
       </aside>}
     </div>
+    {reminderOpen&&record&&<div className="notes-modal"><section role="dialog" aria-modal="true" aria-labelledby="kn-reminder-title"><div className="notes-settings-title"><h2 id="kn-reminder-title">リマインダー</h2><button aria-label="閉じる" onClick={()=>setReminderOpen(false)}><X size={20}/></button></div><label>日時 <input type="datetime-local" value={reminderDraft} onChange={e=>setReminderDraft(e.target.value)}/></label><p>設定した日時はホームのリマインダー一覧で確認できます。閉じている間の端末通知には未対応です。</p><div className="notes-dialog-actions">{meta.due&&<button onClick={()=>{changeMeta({due:undefined});setReminderOpen(false);}}>解除</button>}<button className="notes-primary" disabled={!reminderDraft||!Number.isFinite(Date.parse(reminderDraft))} onClick={()=>{changeMeta({due:new Date(reminderDraft).toISOString(),completed:false});setReminderOpen(false);}}>設定</button></div></section></div>}
     {recoveryOpen&&<DeviceRecoveryDialog accountId={accountId} onClose={()=>setRecoveryOpen(false)} onArchived={notes.forgetRecoverySource} onSettle={notes.settleSaves}/>}
     {privateSession&&devicesOpen&&<PrivateDeviceManager session={privateSession} onClose={()=>setDevicesOpen(false)} onRevoked={()=>{setDevicesOpen(false);onPrivateRevoked?.();}}/>}
     {!sharedAccess&&!privateSession&&shareOpen&&<div className="notes-modal" onMouseDown={e=>{if(e.target===e.currentTarget)setShareOpen(false);}}>

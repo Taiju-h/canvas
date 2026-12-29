@@ -9,6 +9,7 @@ import { mergeSharedNotes, mergeSharedTitle } from './shared-merge';
 import {inCategory,movedCategory} from './note-organization';
 import {loadOfflineWorkspace} from './offline-workspace';
 import {noteSyncPaused} from './note-sync-pause';
+import {isIdleFor} from './idle-sync';
 import type {CategoryOperation} from '../components/note-categories';
 
 export type SharedAccess={id:string;token:string};
@@ -34,7 +35,6 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   const localJobs = useRef(Promise.resolve()); const openSeq = useRef(0);
   const lastOpenKey = 'canvas-last-open:'+accountId;
   function rememberOpen(id:string) { try { localStorage.setItem(lastOpenKey,id); } catch {} }
-  function rememberedOpen() { try { return localStorage.getItem(lastOpenKey)||''; } catch { return ''; } }
   function show(next: NoteRecord) { records.current.set(next.id,next); if (active.current === next.id) { setRecord(next); setConflict(blocked.current.has(next.id)); }
     setList(old => [indexOf(next), ...old.filter(n=>n.id!==next.id)].sort((a,b)=>b.updated_at-a.updated_at)); }
   function persist(next: NoteRecord) {
@@ -304,10 +304,11 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     try {
       const cached=shared?undefined:await getLocalDoc(id); let next=records.current.get(id);
       if(cached?.accountId===accountId){restoreBase(cached);if(!next)next={...cached,content:normalizeNote(cached.content)};}
-      if (networkAvailable() && !id.startsWith('local-')) {
+      if (networkAvailable() && !id.startsWith('local-') && !next) {
         try {
           const remote=await (await documentApi('/api/documents/'+id)).json() as NoteRecord;
-          if (next?.dirty) { /* save() uses the retained common base; never replace a draft here. */ }
+          const latest=records.current.get(id);
+          if (latest?.dirty) { next=latest; /* Never replace a draft created during this request. */ }
           else {
             next={...remote,content:normalizeNote(remote.content),accountId,dirty:false};
             synced.current.set(id,{revision:remote.revision,content:next.content,title:remote.title});
@@ -404,28 +405,10 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   useEffect(()=>{
     let live=true;
     void (async()=>{
-      const wanted=sharedAccess?.id||new URLSearchParams(location.search).get('d')||rememberedOpen();
       if(sharedAccess){await open(sharedAccess.id);return;}
-      // Fast path for APK/WebView startup: restore the last cached document first,
-      // then refresh the remote index in the background.
-      {
-        const local=await listLocalDocs().catch(()=>[]);
-        const cached=local.find(n=>n.id===wanted&&n.accountId===accountId)||local.filter(n=>n.accountId===accountId&&!(n.content as NoteDoc).note?.trashedAt).sort((a,b)=>b.updated_at-a.updated_at)[0];
-        if(live&&cached?.accountId===accountId){
-          restoreBase(cached);const next={...cached,content:normalizeNote(cached.content)} as NoteRecord;
-          active.current=cached.id;show(next);setURL(cached.id);setBusy(false);
-          setStatus(next.dirty?'同期待ち':'端末から復元');
-        }
-      }
-      const rows=await refresh();if(!live)return;
-      const target=rows.find(n=>n.id===wanted)||rows.find(n=>!n.note?.trashedAt);
-      if(target){
-        if(active.current!==target.id || !records.current.get(target.id)) await open(target.id);
-        else if(networkAvailable()&&!target.id.startsWith('local-')) void open(target.id);
-      } else if(!active.current){
-        const retained=networkAvailable()&&(await listLocalDocs()).some(n=>n.owner&&n.accountId!==accountId);
-        if(!retained)await create();else setStatus('この端末の保存分をDBへ取り込めます');
-      }
+      // Home displays the cached index first. No implicit blank note or last-document
+      // network request: a document is opened only by an explicit selection.
+      await refresh();if(!live)return;
       if(networkAvailable())for(const row of records.current.values())if(row.dirty)void save(row.id);
     })().catch(err=>setError(String(err)));
     const online=()=>{
@@ -439,12 +422,13 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
       for(const n of records.current.values())if(n.dirty)void save(n.id);
     };
     const before=(e:BeforeUnloadEvent)=>{if([...records.current.values()].some(n=>n.dirty)){e.preventDefault();e.returnValue='';}};
-    addEventListener('online',online);addEventListener('beforeunload',before);
+    const connected=()=>{online();void refresh().catch(err=>setError(String(err)));};
+    addEventListener('kaerunote-session-online',connected);addEventListener('online',online);addEventListener('beforeunload',before);
     // Near-live changes are pulled without ever replacing a dirty local draft.
     // A concurrent write is merged only if the affected objects do not overlap.
     let refreshing=false;
     const poll=window.setInterval(async()=>{
-      if(!live||refreshing||!networkAvailable()||noteSyncPaused())return;
+      if(!live||refreshing||!networkAvailable()||noteSyncPaused()||!shared&&!isIdleFor())return;
       const id=active.current,local=records.current.get(id);
       if(!id||id.startsWith('local-')||!local||local.dirty||blocked.current.has(id)||jobs.current.has(id))return;
       if((document.activeElement as HTMLElement|null)?.closest?.('[contenteditable=true]'))return;
@@ -460,8 +444,8 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
         if(shared&&(err as {status?:number}).status===403)setError('共有リンクが無効になった可能性があります。所有者に再共有を依頼してください。');
       }
       finally{refreshing=false;}
-    },2500);
-    return()=>{live=false;clearInterval(poll);for(const timer of timers.current.values())clearTimeout(timer);timers.current.clear();removeEventListener('online',online);removeEventListener('beforeunload',before);};
+    },shared?2500:30000);
+    return()=>{live=false;clearInterval(poll);for(const timer of timers.current.values())clearTimeout(timer);timers.current.clear();removeEventListener('kaerunote-session-online',connected);removeEventListener('online',online);removeEventListener('beforeunload',before);};
   },[]);
   async function reconcileClassification(entries:{id:string;category:string;tags:string[]}[]){
     await persistPending();

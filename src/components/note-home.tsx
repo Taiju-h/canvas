@@ -1,0 +1,42 @@
+import {Bell, Folder, Pin, Plus, Search, Settings2, X} from 'lucide-react';
+import {useEffect,useState} from 'react';
+import type {NoteIndex} from '@/lib/notes';
+import {matchesSearch,searchExcerpt} from '@/lib/note-organization';
+import {homeSections, reminderTime} from '@/lib/note-home';
+import '../note-home.css';
+
+export default function NoteHome({rows,ready,busy,error,onOpen,onCreate,onFolders,onSettings,onPin,onDismissError}:{rows:NoteIndex[];ready:boolean;busy:boolean;error:string;onOpen:(id:string)=>void;onCreate:()=>void;onFolders:()=>void;onSettings:()=>void;onPin:(id:string)=>void;onDismissError:()=>void}){
+  const [query,setQuery]=useState('');
+  const [remindersOnly,setRemindersOnly]=useState(false);
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const tick=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(tick);},[]);
+  const matches=rows.filter(row=>matchesSearch([row.title,row.searchText||row.excerpt||'',row.note?.category||'',...(row.note?.tags||[])].join(' '),query));
+  const {pinned,recent,reminders,all}=homeSections(matches);
+  const renderRow=(row:NoteIndex)=>{
+    const due=reminderTime(row);
+    return <article className="kn-home-row" key={row.id}>
+      <button className="kn-home-open" disabled={busy} onClick={()=>onOpen(row.id)}>
+        <strong>{row.title||'新しいメモ'}</strong>
+        <p>{(query.trim()?searchExcerpt(row.searchText||row.excerpt||'',query):row.excerpt||row.searchText||'').trim()||'テキストのないメモ'}</p>
+        <small><time>{new Date(row.updated_at).toLocaleDateString('ja-JP',{month:'short',day:'numeric'})}</time>{row.note?.category&&<span>{row.note.category}</span>}{due!==null&&<span className={due<=now?'kn-reminder-overdue':''}><Bell size={12}/>{new Date(due).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>}</small>
+      </button>
+      <button className={'kn-home-pin '+(row.note?.pinned?'is-pinned':'')} aria-label={row.note?.pinned?'ピン留めを解除':'ピン留め'} title={row.note?.pinned?'ピン留めを解除':'ピン留め'} disabled={busy} onClick={()=>onPin(row.id)}><Pin size={19}/></button>
+    </article>;
+  };
+  return <section className="kn-home" aria-label="メモのホーム">
+    <header className="kn-home-header"><h1>KaeruNote</h1><div>
+      <button title="リマインダー" aria-label="リマインダー" aria-pressed={remindersOnly} onClick={()=>setRemindersOnly(v=>!v)}><Bell size={22}/>{reminders.some(row=>(reminderTime(row)??Infinity)<=now)&&<i className="kn-home-dot"/>}</button>
+      <button title="フォルダ" aria-label="フォルダ" onClick={onFolders}><Folder size={22}/></button>
+      <button title="設定" aria-label="設定" onClick={onSettings}><Settings2 size={22}/></button>
+    </div></header>
+    <div className="kn-home-scroll"><div className="kn-home-inner">
+      <label className="kn-home-search"><Search size={20}/><input type="search" aria-label="全メモを検索" placeholder="メモを検索" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="検索を消す" onClick={()=>setQuery('')}><X size={18}/></button>}</label>
+      {error&&<div className="kn-home-error" role="alert">{error}<button onClick={onDismissError} aria-label="通知を閉じる"><X size={16}/></button></div>}
+      {!ready&&!rows.length?<p role="status">端末のメモを読み込み中…</p>:remindersOnly?<section><h2>リマインダー</h2>{reminders.length?reminders.map(renderRow):<p>設定されたリマインダーはありません。</p>}</section>:query.trim()?<section><h2>検索結果 ({all.length})</h2>{all.length?all.map(renderRow):<p>該当するメモはありません。</p>}</section>:<>
+        {!!pinned.length&&<section><h2><Pin size={15}/>ピン留め</h2>{pinned.map(renderRow)}</section>}
+        <section><h2>最近のメモ</h2>{recent.length?recent.map(renderRow):<p>右下の＋からメモを作成できます。</p>}{all.length>pinned.length+recent.length&&<button className="kn-home-older" onClick={onFolders}>すべてのメモを表示</button>}</section>
+      </>}
+    </div></div>
+    <button className="kn-home-fab" aria-label="新しいメモ" title="新しいメモ" disabled={busy} onClick={onCreate}><Plus size={30}/></button>
+  </section>;
+}
