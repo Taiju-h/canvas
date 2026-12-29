@@ -11,6 +11,13 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
   const docs=new Map(Array.from({length:56},(_,i)=>{const d=makeRecord(i+1);return[d.id,d];}));
   let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null,personalKey=false,keyWrites=0,keyTests=0,testFails=true,sessionToken="fixture",remoteAccount=accountId;
   const fakeKey="sk-fixture-"+"x".repeat(30);
+  const older=docs.get((2).toString(16).padStart(32,'0'));
+  older.content.fixedNote.html='<p>本文 2 Kellerの地盤改良試験を実施した。</p>';
+  older.content.note.aiTags=['地盤改良'];
+  const hidden=docs.get((3).toString(16).padStart(32,'0'));
+  hidden.content.note.aiTagDisabled=true;hidden.content.note.tags=['SECRET-TAG'];
+  hidden.content.fixedNote.html='<p>本文 3 Keller SECRET-TEXT</p>';
+  let searches=0;
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
@@ -25,6 +32,16 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
         else if(data.action==='delete'){personalKey=false;}
         else if(data.action==='test'){assert.ok(personalKey);assert.ok(!('key' in data));keyTests++;return testFails?json({error:'OpenAI APIの利用残高を確認してください（HTTP 429）'},502):json({connected:true});}
         return json({configured:personalKey,personal:personalKey,server:false});
+      }
+      if(api==='/api/ai/search'){
+        const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());
+        assert.equal(req.headers['x-csrf-token'],sessionToken);assert.equal(data.accountId,accountId);
+        assert.ok(!JSON.stringify(data).includes('SECRET-TAG'));assert.ok(!JSON.stringify(data).includes('SECRET-TEXT'));
+        if(data.phase==='expand'){searches++;return json({terms:['Keller','地盤改良']});}
+        assert.equal(data.phase,'answer');assert.ok(data.candidates.length<=24);
+        assert.ok(data.candidates.every(c=>!('id' in c)));
+        const candidate=data.candidates.find(c=>c.title==='メモ 2');assert.ok(candidate,'old note outside recent 50 should be retrieved');
+        return json({answer:'地盤改良試験を実施した記録 ['+candidate.ref+']',sources:[{ref:candidate.ref,quote:'Kellerの地盤改良試験を実施した。',reason:'過去の試験記録'},{ref:99,quote:'fabricated',reason:'ignored'}]});
       }
       if(api==='/api/ai/tags'){const chunks=[];for await(const c of req)chunks.push(c);lastTagRequest=JSON.parse(Buffer.concat(chunks).toString());tagCalls++;return json({tags:['海外案件','地盤改良','アイデア']});}
       if(api==='/api/note-workspace')return json({categories:['漫画'],revision:1});
@@ -142,6 +159,22 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await page.getByRole('button',{name:'AIタグ 海外案件 を削除',exact:true}).click();
     assert.equal(await page.getByRole('button',{name:'AIタグ 海外案件 を削除',exact:true}).count(),0);
     assert.ok(await page.getByLabel('メモのタグ',{exact:true}).getByText('#アイデア',{exact:true}).count());
+    await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    await home.getByRole('button',{name:'BOTに聞く',exact:true}).click();
+    const searchDialog=page.getByRole('dialog',{name:'BOTに聞く'});
+    await searchDialog.getByLabel('BOTへの質問').fill('以前の掘削の件、何をした？');
+    assert.equal(searches,0,'BOT must not send until explicit consent');
+    page.once('dialog',dialog=>dialog.accept());
+    await searchDialog.getByLabel('BOTに質問する').click();
+    await searchDialog.getByText(/地盤改良試験を実施した記録/).waitFor();
+    assert.equal(searches,1);assert.equal(await searchDialog.locator('.kn-bot-source').count(),1);
+    await searchDialog.getByLabel('BOTへの質問').fill('その会社は？');
+    await searchDialog.getByLabel('BOTに質問する').click();
+    await searchDialog.locator('.kn-bot-source').last().waitFor();
+    await page.waitForFunction(()=>document.querySelectorAll('.kn-bot-turn').length===2);
+    assert.equal(searches,2);
+    await searchDialog.locator('.kn-bot-source').last().click();
+    await body.waitFor();assert.match(await body.innerText(),/Kellerの地盤改良試験/);
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
     await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
     await botDialog.getByText('APIキー登録済み',{exact:true}).waitFor();

@@ -7,7 +7,7 @@ import {allNoteTags} from '@/lib/auto-tags';
 import type {useAutoTags} from '@/lib/use-auto-tags';
 import '../note-home.css';
 
-export default function NoteHome({rows,ready,busy,error,onOpen,onCreate,onFolders,onSettings,onBotSettings,onPin,onDismissError,bot}:{rows:NoteIndex[];ready:boolean;busy:boolean;error:string;onOpen:(id:string)=>void;onCreate:()=>void;onFolders:()=>void;onSettings:()=>void;onBotSettings:()=>void;onPin:(id:string)=>void;onDismissError:()=>void;bot:ReturnType<typeof useAutoTags>}){
+export default function NoteHome({rows,ready,busy,error,onOpen,onCreate,onFolders,onSettings,onBotSettings,onBotSearch,onPin,onDismissError,bot}:{rows:NoteIndex[];ready:boolean;busy:boolean;error:string;onOpen:(id:string)=>void;onCreate:()=>void;onFolders:()=>void;onSettings:()=>void;onBotSettings:()=>void;onBotSearch:()=>void;onPin:(id:string)=>void;onDismissError:()=>void;bot:ReturnType<typeof useAutoTags>}){
   const [query,setQuery]=useState('');
   const [remindersOnly,setRemindersOnly]=useState(false);
   const [now,setNow]=useState(Date.now);
@@ -34,7 +34,7 @@ export default function NoteHome({rows,ready,busy,error,onOpen,onCreate,onFolder
       <button title="設定" aria-label="設定" onClick={onSettings}><Settings2 size={22}/></button>
     </div></header>
     <div className="kn-home-scroll"><div className="kn-home-inner">
-      <label className="kn-home-search"><Search size={20}/><input type="search" aria-label="全メモを検索" placeholder="メモを検索" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="検索を消す" onClick={()=>setQuery('')}><X size={18}/></button>}</label>
+      <div className="kn-home-query-row"><label className="kn-home-search"><Search size={20}/><input type="search" aria-label="全メモを検索" placeholder="メモを検索" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="検索を消す" onClick={()=>setQuery('')}><X size={18}/></button>}</label><button className="kn-home-bot-search" onClick={onBotSearch}><Sparkles size={17}/> BOTに聞く</button></div>
       {bot.enabled&&bot.status!=='idle'&&<div className="kn-bot-status" role="status"><Sparkles size={14}/>{bot.status==='thinking'?'BOTがメモのタグを考えています':bot.status==='offline'?'オフライン・タグ付けは接続後':bot.status==='error'?'BOT：'+bot.message:'タグ付け待ち '+bot.count+'件'}</div>}
       {error&&<div className="kn-home-error" role="alert">{error}<button onClick={onDismissError} aria-label="通知を閉じる"><X size={16}/></button></div>}
       {!ready&&!rows.length?<p role="status">端末のメモを読み込み中…</p>:remindersOnly?<section><h2>リマインダー</h2>{reminders.length?reminders.map(renderRow):<p>設定されたリマインダーはありません。</p>}</section>:query.trim()?<section><h2>検索結果 ({all.length})</h2>{all.length?all.map(renderRow):<p>該当するメモはありません。</p>}</section>:<>

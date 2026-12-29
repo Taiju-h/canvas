@@ -56,6 +56,7 @@ import DeviceRecoveryDialog from './device-recovery-dialog';
 import {Database,Bell,Sparkles} from 'lucide-react';
 import NoteHome from './note-home';
 import BotSettings from './bot-settings';
+import BotSearchDialog from './bot-search-dialog';
 import {useAutoTags} from '@/lib/use-auto-tags';
 import {allNoteTags,tagKey} from '@/lib/auto-tags';
 
@@ -231,6 +232,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   const notes=useNotes(accountId,sharedAccess);const {record}=notes;
   const bot=useAutoTags(accountId,notes,!sharedAccess);
   const [botSettingsOpen,setBotSettingsOpen]=useState(false);
+  const [botSearchOpen,setBotSearchOpen]=useState(false);
   const [homeOpen,setHomeOpen]=useState(()=>!sharedAccess&&new URL(location.href).searchParams.get('view')!=='organize');
   const [reminderOpen,setReminderOpen]=useState(false);const [reminderDraft,setReminderDraft]=useState('');
   const [devicesOpen,setDevicesOpen]=useState(false);
@@ -1603,7 +1605,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     onPointerMoveCapture={touchButtons.onPointerMoveCapture} onPointerUpCapture={touchButtons.onPointerUpCapture} onPointerCancelCapture={touchButtons.onPointerCancelCapture} onClickCapture={touchButtons.onClickCapture} onContextMenuCapture={touchButtons.onContextMenuCapture}
     onContextMenu={event=>{if(homeOpen||organizerOpen||referenceView)return;event.preventDefault();openWorkspaceMenu(event.target as Element,event.clientX,event.clientY);}}>
     {workspaceMenu&&<WorkspaceContextMenu point={workspaceMenu} items={workspaceMenuItems()} onClose={()=>setWorkspaceMenu(null)}/>}
-    {homeOpen&&<NoteHome rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onBotSettings={()=>setBotSettingsOpen(true)} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')} bot={bot}/>}
+    {homeOpen&&<NoteHome rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onBotSettings={()=>setBotSettingsOpen(true)} onBotSearch={()=>setBotSearchOpen(true)} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')} bot={bot}/>}
     <header className="notes-header notes-header-compact">
       {!sharedAccess&&<button className="notes-header-icon" aria-label="ホームへ戻る" title="ホームへ戻る" disabled={importing||attaching||organizing||notes.busy} onClick={()=>void returnHome()}><ChevronLeft size={22}/></button>}
       {!sharedAccess&&<button className="notes-header-icon notes-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'} aria-expanded={sidebar} aria-controls="notes-file-navigation" title={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'}>{sidebar?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button>}
@@ -2016,6 +2018,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         {meta.sourceNotebook&&<p>元のノートブック<br/>{meta.sourceNotebook}</p>}
       </aside>}
     </div>
+    {!sharedAccess&&<BotSearchDialog open={botSearchOpen} accountId={accountId} rows={notes.list} ready={notes.indexReady} onClose={()=>setBotSearchOpen(false)} onOpenNote={id=>void openNote(id)} onSettings={()=>setBotSettingsOpen(true)}/>}
     {!sharedAccess&&botSettingsOpen&&<BotSettings accountId={accountId} bot={bot} onClose={()=>setBotSettingsOpen(false)} onChanged={setAiConfigured}/>}
     {reminderOpen&&record&&<div className="notes-modal"><section role="dialog" aria-modal="true" aria-labelledby="kn-reminder-title"><div className="notes-settings-title"><h2 id="kn-reminder-title">リマインダー</h2><button aria-label="閉じる" onClick={()=>setReminderOpen(false)}><X size={20}/></button></div><label>日時 <input type="datetime-local" value={reminderDraft} onChange={e=>setReminderDraft(e.target.value)}/></label><p>設定した日時はホームのリマインダー一覧で確認できます。閉じている間の端末通知には未対応です。</p><div className="notes-dialog-actions">{meta.due&&<button onClick={()=>{changeMeta({due:undefined});setReminderOpen(false);}}>解除</button>}<button className="notes-primary" disabled={!reminderDraft||!Number.isFinite(Date.parse(reminderDraft))} onClick={()=>{changeMeta({due:new Date(reminderDraft).toISOString(),completed:false});setReminderOpen(false);}}>設定</button></div></section></div>}
     {recoveryOpen&&<DeviceRecoveryDialog accountId={accountId} onClose={()=>setRecoveryOpen(false)} onArchived={notes.forgetRecoverySource} onSettle={notes.settleSaves}/>}

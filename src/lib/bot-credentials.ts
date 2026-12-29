@@ -19,9 +19,9 @@ function statusOf(result:Record<string,unknown>):KeyStatus{
 /** A deliberate settings operation may connect before the normal idle sync.
  * Never change the active account, local cache or global offline state here.
  */
-async function authorizedSession(accountId:string):Promise<Session>{
-  if(!navigator.onLine)throw new Error('APIキーの設定にはインターネット接続が必要です');
-  const response=await fetchWithTimeout(endpoint('/api/session'),{credentials:'same-origin',cache:'no-store'},8000);
+export async function authorizedSession(accountId:string,signal?:AbortSignal):Promise<Session>{
+  if(!navigator.onLine)throw new Error('BOTを利用するにはインターネット接続が必要です');
+  const response=await fetchWithTimeout(endpoint('/api/session'),{credentials:'same-origin',cache:'no-store',signal},8000);
   const session=await readJSON(response) as Session;
   const requiresPrivate=nativePrivateRequired()||cachedSession()?.privateAccess===true;
   if(requiresPrivate&&(!session.privateAccess||session.deviceAuthorized!==true)||session.privateAccess&&session.deviceAuthorized!==true){
@@ -50,4 +50,14 @@ export async function changeBotCredentials(accountId:string,operation:Action):Pr
   if(operation.action==='save'&&!status.personal||operation.action==='delete'&&status.personal)
     throw new Error('サーバーでAPIキーの変更を確認できませんでした');
   return status;
+}
+
+/** Explicit BOT search gets a fresh account-bound session even during offline-first startup. */
+export async function requestBotSearch(accountId:string,payload:Record<string,unknown>,signal:AbortSignal):Promise<Record<string,unknown>>{
+  const session=await authorizedSession(accountId,signal);
+  return readJSON(await fetchWithTimeout(endpoint('/api/ai/search'),{
+    method:'POST',credentials:'same-origin',cache:'no-store',signal,
+    headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken!},
+    body:JSON.stringify({...payload,accountId})
+  },45000));
 }
