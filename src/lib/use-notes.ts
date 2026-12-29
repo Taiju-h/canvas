@@ -10,6 +10,8 @@ import {inCategory,movedCategory} from './note-organization';
 import {loadOfflineWorkspace} from './offline-workspace';
 import {noteSyncPaused} from './note-sync-pause';
 import {isIdleFor} from './idle-sync';
+import {automaticTags,buildTagSource} from './auto-tags';
+import {plainText} from './notes';
 import type {CategoryOperation} from '../components/note-categories';
 
 export type SharedAccess={id:string;token:string};
@@ -280,6 +282,33 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     const next={...remote,content:normalizeNote(remote.content),accountId,dirty:false};
     synced.current.set(id,{revision:next.revision,content:next.content,title:next.title});return next;
   }
+  // AI must use the latest locally persisted snapshot, never a stale server copy.
+  async function readForAutoTags(requestedId:string):Promise<NoteRecord|undefined>{
+    if(shared)return undefined;
+    await persistPending();
+    const id=promoted.current.get(requestedId)||requestedId;
+    const cached=await getLocalDoc(id);
+    const latest=records.current.get(id);
+    if(latest)return latest;
+    if(cached?.accountId!==accountId)return undefined;
+    restoreBase(cached);
+    return {...cached,content:normalizeNote(cached.content)};
+  }
+  async function applyAutoTags(requestedId:string,basis:string,values:unknown,allowed:()=>boolean){
+    const loaded=await readForAutoTags(requestedId);
+    if(!loaded||!allowed())return false;
+    const id=promoted.current.get(loaded.id)||loaded.id;
+    const latest=records.current.get(id)||loaded;
+    const meta=latest.content.note||{category:'',tags:[]};
+    const source=buildTagSource(latest,plainText);
+    if(!source||source.basis!==basis||meta.aiTagDisabled||blocked.current.has(id)||!allowed())return false;
+    if(meta.aiTagBasis===basis)return true;
+    const next={...latest,id,content:{...latest.content,note:{...meta,aiTags:automaticTags(meta,values),aiTagBasis:basis}},dirty:true};
+    // Only bot metadata is changed. Manual tags and the newest body/geometry remain untouched.
+    show(next);await persist(next);
+    clearTimeout(timers.current.get(id));timers.current.set(id,setTimeout(()=>void save(id),700));
+    return true;
+  }
   async function pinReference(requestedId:string,key:string){
     if(shared)throw new Error('共有画面では資料を固定できません');
     const loaded=await readForExport(requestedId),id=loaded.id;
@@ -460,6 +489,6 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   }
   async function resumeSync(){await refresh();for(const row of records.current.values())if(row.dirty)void save(row.id);}
   function forgetRecoverySource(id:string){clearTimeout(timers.current.get(id));timers.current.delete(id);records.current.delete(id);synced.current.delete(id);blocked.current.delete(id);setList(rows=>rows.filter(n=>n.id!==id));if(active.current===id){active.current='';setRecord(null);setConflict(false);}}
-  return {forgetRecoverySource,resolveId:(id:string)=>promoted.current.get(id)||id,readForExport,pinReference,indexReady,persistPending,settleSaves,hasUnsynced,reconcileClassification,resumeSync,record,list,status,error,setError,busy,conflict,change,save,open,create,refresh,flushAll,applyOfflineCategory,prepareOffline,refreshReferences,applyLocalMetadata,acceptMetadata,
+  return {forgetRecoverySource,resolveId:(id:string)=>promoted.current.get(id)||id,readForExport,readForAutoTags,applyAutoTags,pinReference,indexReady,persistPending,settleSaves,hasUnsynced,reconcileClassification,resumeSync,record,list,status,error,setError,busy,conflict,change,save,open,create,refresh,flushAll,applyOfflineCategory,prepareOffline,refreshReferences,applyLocalMetadata,acceptMetadata,
     recover:()=>record && create(structuredClone(record.content),record.title+'（競合から復元）')};
 }

@@ -1,3 +1,4 @@
+import {allNoteTags} from '@/lib/auto-tags';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,Bookmark,Check,Download,ExternalLink,FileText,Folder,Image,Link,Plus,Search,Star,WifiOff,X,Play} from 'lucide-react';
 import type {useNotes} from '@/lib/use-notes';
@@ -52,7 +53,7 @@ export default function ReferenceLibrary({accountId,store,offline,categories,onC
       // Index metadata provides uncached memo titles too, while image/link
       // results only claim content that has actually been read onto this device.
       const result=[...docs.values()].flatMap(noteReferenceEntries);
-      for(const n of store.list)if(!docs.has(n.id)&&!n.note?.trashedAt&&n.note?.importState!=='pending')result.push({id:n.id+':note',key:'note',kind:'note',documentId:n.id,title:n.title,parentTitle:n.title,category:n.note?.category||'',tags:n.note?.tags||[],pinned:!!n.note?.pinned,updatedAt:n.updated_at,excerpt:n.searchText||n.excerpt||'',crmLinks:crmLinks(n.note?.crmLinks)});
+      for(const n of store.list)if(!docs.has(n.id)&&!n.note?.trashedAt&&n.note?.importState!=='pending')result.push({id:n.id+':note',key:'note',kind:'note',documentId:n.id,title:n.title,parentTitle:n.title,category:n.note?.category||'',tags:allNoteTags(n.note),pinned:!!n.note?.pinned,updatedAt:n.updated_at,excerpt:n.searchText||n.excerpt||'',crmLinks:crmLinks(n.note?.crmLinks)});
       if(live){setEntries(result);setLoaded(docs.size);}
     })().catch(e=>{if(live)setError(String(e));}).finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;};

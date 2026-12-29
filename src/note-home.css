@@ -68,3 +68,15 @@
 .kn-simple-text-parts{min-height:100%;display:flex;flex-direction:column;overflow:visible}
 .kn-simple-text-parts .notes-fixed-layer:only-child{flex:1;display:flex;flex-direction:column}
 .kn-simple-text-parts .notes-fixed-layer:only-child .notes-fixed-editor{flex:1}
+.kn-bot-button{gap:4px!important;font-size:12px!important;color:#73664e}
+.kn-bot-button[aria-pressed=true]{background:#eae2d0;color:#765b32}
+.kn-bot-thinking{position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:#518657;animation:kn-bot-pulse 1.4s infinite}
+@keyframes kn-bot-pulse{50%{opacity:.4}}
+.kn-bot-status{display:flex;gap:6px;align-items:center;color:#827356;font-size:12px;margin:10px 0;line-height:1.4}
+.kn-note-tags{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0;color:#75674a}
+.kn-note-tag{display:inline-flex;gap:4px;align-items:center;min-height:26px;background:#f1ede4;padding:3px 8px;border-radius:8px;font-size:12px;overflow-wrap:anywhere}
+.notes-app .kn-note-tag button{min-height:20px;padding:2px;color:#8c785c}
+@media(max-width:380px){.kn-bot-button span{display:none}}
+.kn-simple-text-parts:not(:has(.note-block))>.notes-fixed-layer{flex:1;display:flex;flex-direction:column}
+.kn-simple-text-parts:not(:has(.note-block))>.notes-fixed-layer .notes-fixed-editor{flex:1}
+.kn-home-result-tags{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:500;color:#8a713d}

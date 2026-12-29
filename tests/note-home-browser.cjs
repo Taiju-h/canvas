@@ -9,13 +9,14 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     return {id,title:'メモ '+i,revision:1,updated_at:1000+i,content:{version:1,grid:'none',snap:false,items:[],layers:[{id:'ink',name:'描画',visible:true,locked:false,studioKind:'canvas'},{id:'layout',name:'レイアウト',visible:true,locked:false,studioKind:'layout'}],blocks:[{id:'block-'+i,layerId:'layout',x:150,y:220,w:350,h:140,html:'<p>自由配置の文章 '+i+'</p>'}],fixedNote:{html:'<p>本文 '+i+'</p>',visible:true,locked:false},note:{category:'漫画',tags:['アイデア'],pinned:i===1},attachments:[]}};
   };
   const docs=new Map(Array.from({length:56},(_,i)=>{const d=makeRecord(i+1);return[d.id,d];}));
-  let sessionRequests=0,writes=0;
+  let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null;
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
     if(url.pathname==='/canvas/api.php'){
       const api=url.searchParams.get('path');
       if(api==='/api/session'){sessionRequests++;return json({authenticated:true,accountId,csrfToken:'fixture'});}
+      if(api==='/api/ai/tags'){const chunks=[];for await(const c of req)chunks.push(c);lastTagRequest=JSON.parse(Buffer.concat(chunks).toString());tagCalls++;return json({tags:['海外案件','地盤改良','アイデア']});}
       if(api==='/api/note-workspace')return json({categories:['漫画'],revision:1});
       if(api==='/api/notes-index')return json({documents:[...docs.values()].map(d=>({id:d.id,title:d.title,revision:d.revision,updated_at:d.updated_at,note:d.content.note,excerpt:d.content.fixedNote.html.replace(/<[^>]*>/g,'')+'\n'+d.content.blocks[0]?.html.replace(/<[^>]*>/g,''),searchText:d.content.fixedNote.html+' '+d.content.blocks[0]?.html})),hasMore:false});
       if(api==='/api/documents'&&req.method==='POST'){const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());const id='a'.repeat(32);docs.set(id,{...data,id,revision:1,updated_at:Date.now()});return json({id,revision:1,updated_at:Date.now()});}
@@ -73,12 +74,31 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     assert.ok(sessionRequests>before,'idle connection should eventually run');
     assert.match(await page.locator('.kn-simple-text-parts .note-content').innerText(),/配置を変えずに修正/);
     await page.waitForFunction(()=>!!document.querySelector('.notes-fixed-editor'));
+    assert.equal(tagCalls,0,'API may not be called before account-local opt-in');
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    page.once('dialog',dialog=>dialog.accept());
+    await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
+    await home.locator('.kn-home-open').filter({has:page.getByText('メモ 1',{exact:true})}).click();
+    await body.fill('Kellerで硬い粘土の掘削試験を行う');
+    await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    assert.equal(tagCalls,0,'do not send a request immediately after typing');
+    await home.getByRole('searchbox').fill('海外案件');
+    await home.locator('.kn-home-open').filter({has:page.getByText('メモ 1',{exact:true})}).waitFor({timeout:25000});
+    assert.equal(tagCalls,1);assert.match(lastTagRequest.text,/Kellerで硬い粘土/);
+    assert.match(lastTagRequest.text,/配置を変えずに修正/);
+    assert.ok(lastTagRequest.manualTags.includes('アイデア'));
+    assert.ok(!('attachments' in lastTagRequest),'only typed text and tag names are sent');
+    await home.locator('.kn-home-open').filter({has:page.getByText('メモ 1',{exact:true})}).click();
+    await page.getByRole('button',{name:'AIタグ 海外案件 を削除',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'AIタグ 海外案件 を削除',exact:true}).count(),0);
+    assert.ok(await page.getByLabel('メモのタグ',{exact:true}).getByText('#アイデア',{exact:true}).count());
+    await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
     await home.getByRole('button',{name:'新しいメモ',exact:true}).click();
     await page.waitForFunction(()=>{const el=document.querySelector('.kn-simple-text-parts .notes-fixed-editor');return !!el&&el.getBoundingClientRect().height>400;});
     await body.fill('新しい漫画のアイデア');
     assert.equal(await page.getByRole('textbox',{name:'メモのタイトル'}).inputValue(),'新しい漫画のアイデア');
     assert.deepEqual(errors,[]);
-    console.log('PASS: home pins/recent, full search, text-only coordinates, reminder, cached start',writes);
+    console.log('PASS: note home, text-only coordinates, reminder, cached start, idle BOT opt-in, semantic search, manual tags and AI tag removal',writes);
   }finally{await ctx.close();await browser.close();server.close();}
 });

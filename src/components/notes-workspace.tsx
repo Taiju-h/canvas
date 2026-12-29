@@ -53,8 +53,10 @@ import {useTouchButtons} from '@/lib/use-touch-buttons';
 import {canvasLayerClipboard,moveCanvasLayer} from '@/lib/canvas-layer';
 import {clipboardRaster} from '@/lib/clipboard-raster';
 import DeviceRecoveryDialog from './device-recovery-dialog';
-import {Database,Bell} from 'lucide-react';
+import {Database,Bell,Sparkles} from 'lucide-react';
 import NoteHome from './note-home';
+import {useAutoTags} from '@/lib/use-auto-tags';
+import {allNoteTags,tagKey} from '@/lib/auto-tags';
 
 function LegacyImage({docId,imageId,x,y,w,h}:{docId:string;imageId:string;x:number;y:number;w:number;h:number}) {
   const [url,setURL]=useState('');
@@ -226,6 +228,7 @@ function savePreference(key:string,value:string){try{localStorage.setItem(key,va
 function storedSidebar(){try{return localStorage.getItem('canvas-notes-sidebar')!=='closed' && innerWidth>760;}catch{return innerWidth>760;}}
 export default function NotesWorkspace({accountId,sharedAccess,privateSession,onPrivateRevoked}:{accountId:string;sharedAccess?:SharedAccess;privateSession?:Session;onPrivateRevoked?:()=>void}){
   const notes=useNotes(accountId,sharedAccess);const {record}=notes;
+  const bot=useAutoTags(accountId,notes,!sharedAccess);
   const [homeOpen,setHomeOpen]=useState(()=>!sharedAccess&&new URL(location.href).searchParams.get('view')!=='organize');
   const [reminderOpen,setReminderOpen]=useState(false);const [reminderDraft,setReminderDraft]=useState('');
   const [devicesOpen,setDevicesOpen]=useState(false);
@@ -1409,11 +1412,11 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     download('Canvas-メモ整理.md',texts.join('\n\n<!-- 次のメモ -->\n\n'));download('Canvas-分類.json',JSON.stringify({version:1,notes:entries},null,2),'application/json');
   }catch(err){if(throwErrors)throw err;notes.setError(String(err));}}
   const categories=categoryPaths([...(workspace?.categories||[]),...notes.list.map(n=>n.note?.category||'')]);
-  const tags=[...new Set(notes.list.filter(n=>!n.note?.trashedAt).flatMap(n=>n.note?.tags||[]))].sort();
+  const tags=[...new Set(notes.list.filter(n=>!n.note?.trashedAt).flatMap(n=>allNoteTags(n.note)))].sort();
   const searching=query.trim().length>0;
   const filtered=notes.list.filter(n=>Boolean(n.note?.trashedAt)===trash &&
-    ((searching&&searchScope==='all')||((!category||(includeChildren?inCategory(n.note?.category||'',category):(n.note?.category||'')===category))&&(!tag||n.note?.tags?.includes(tag)))) &&
-    matchesSearch(`${n.title} ${n.searchText||''} ${n.note?.category||''} ${(n.note?.tags||[]).join(' ')}`,query))
+    ((searching&&searchScope==='all')||((!category||(includeChildren?inCategory(n.note?.category||'',category):(n.note?.category||'')===category))&&(!tag||allNoteTags(n.note).includes(tag)))) &&
+    matchesSearch(`${n.title} ${n.searchText||''} ${n.note?.category||''} ${allNoteTags(n.note).join(' ')}`,query))
     .sort((a,b)=>Number(!!b.note?.pinned)-Number(!!a.note?.pinned)||b.updated_at-a.updated_at);
   function navigateCategory(path:string){setCategoryBrowserOpen(true);setCategory(path);setTrash(false);setQuery('');setTag('');}
   function collapseCategoryBrowser(){setCategoryBrowserOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.notes-category-open')?.focus({preventScroll:true}));}
@@ -1598,7 +1601,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     onPointerMoveCapture={touchButtons.onPointerMoveCapture} onPointerUpCapture={touchButtons.onPointerUpCapture} onPointerCancelCapture={touchButtons.onPointerCancelCapture} onClickCapture={touchButtons.onClickCapture} onContextMenuCapture={touchButtons.onContextMenuCapture}
     onContextMenu={event=>{if(homeOpen||organizerOpen||referenceView)return;event.preventDefault();openWorkspaceMenu(event.target as Element,event.clientX,event.clientY);}}>
     {workspaceMenu&&<WorkspaceContextMenu point={workspaceMenu} items={workspaceMenuItems()} onClose={()=>setWorkspaceMenu(null)}/>}
-    {homeOpen&&<NoteHome rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')}/>}
+    {homeOpen&&<NoteHome rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')} bot={bot}/>}
     <header className="notes-header notes-header-compact">
       {!sharedAccess&&<button className="notes-header-icon" aria-label="ホームへ戻る" title="ホームへ戻る" disabled={importing||attaching||organizing||notes.busy} onClick={()=>void returnHome()}><ChevronLeft size={22}/></button>}
       {!sharedAccess&&<button className="notes-header-icon notes-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'} aria-expanded={sidebar} aria-controls="notes-file-navigation" title={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'}>{sidebar?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button>}
@@ -1852,7 +1855,9 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
               <FixedNoteLayer docId={record.id} onNavigate={id=>void openNote(id)} onDownloadFile={saveAttachment} html={fixedNote.html} visible={true} locked={fixedNote.locked||!!meta.trashedAt||organizing||importing||notes.busy||meta.importState==='pending'} active={true} onChange={updateFixedNote} onPaste={files=>void attach(files)}/>
               {!!doc?.blocks?.length&&<span className="kn-simple-text-label">レイアウト内のテキスト</span>}
               {[...(doc?.blocks||[])].sort((a,b)=>a.y-b.y||a.x-b.x).map(b=><EditableBlock key={b.id} docId={record.id} block={b} readOnly={!!doc?.layers.find(l=>l.id===b.layerId)?.locked||!!meta.trashedAt||organizing||importing||notes.busy||meta.importState==='pending'} selected={false} focused={false} onFocus={()=>setFocus(b.id)} onChange={(html)=>updateBlock(b.id,html,b.h)} onDrag={()=>{}} onSize={()=>{}} onPaste={files=>void attach(files)} onNavigate={id=>void openNote(id)} onDownloadFile={saveAttachment}/>)}
-              </div>:<div className="notes-surface" style={{width:Math.max(width*scale,scroll.current?.clientWidth||0),height:Math.max(height*scale,fixedHeight)}}>
+              {!!allNoteTags(meta).length&&<div className="kn-note-tags" aria-label="メモのタグ">{allNoteTags(meta).map(tag=><span key={tag} className="kn-note-tag">{(meta.aiTags||[]).some(value=>tagKey(value)===tagKey(tag))&&!(meta.tags||[]).some(value=>tagKey(value)===tagKey(tag))?<Sparkles size={12}/>:null}#{tag}{(meta.aiTags||[]).some(value=>tagKey(value)===tagKey(tag))&&!(meta.tags||[]).some(value=>tagKey(value)===tagKey(tag))&&!meta.trashedAt&&<button aria-label={'AIタグ '+tag+' を削除'} title="このAIタグを今後も除外" onClick={()=>changeMeta({aiTags:(meta.aiTags||[]).filter(value=>tagKey(value)!==tagKey(tag)),aiTagExcluded:[...new Set([...(meta.aiTagExcluded||[]),tag])].slice(-100)})}><X size={13}/></button>}</span>)}</div>}
+              {bot.enabled&&bot.status!=='idle'&&<div className="kn-bot-status" role="status"><Sparkles size={14}/>{bot.status==='thinking'?'BOTがタグを考えています':bot.status==='offline'?'タグ付けは接続後':bot.status==='error'?'BOT：'+bot.message:'タグ付け待ち'}</div>}
+              </div>:<div className="notes-surface"  style={{width:Math.max(width*scale,scroll.current?.clientWidth||0),height:Math.max(height*scale,fixedHeight)}}>
                 <div ref={plane} className={`notes-plane tool-${tool}`} tabIndex={0} style={{...gridStyle(doc),width,height,transform:`scale(${scale})`,pointerEvents:notes.busy||importing||organizing||meta.trashedAt||meta.importState==='pending'?'none':undefined}}
                   onPasteCapture={pasteWorkspace} onClickCapture={e=>{if(suppressClick.current){e.preventDefault();e.stopPropagation();suppressClick.current=false;}}} onPointerLeave={()=>{if(!action.current)setEraserCursor(null);}} onPointerDownCapture={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)}>
                   <SpreadsheetLayer sheet={sheetForView} active={tool==='sheet'} selection={sheetSelection} onChange={updateSheet} onSelect={setSheetSelection}/>
@@ -1989,6 +1994,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         <p>Excel参照：同じノートは <code>{'{{C1}}'}</code>、別ノートは <code>{'{{lN111:C5}}'}</code> のように書きます。参照先のノートに上記の別名を設定してください。保存または「参照値を更新」で反映します。</p>
         <label>カテゴリ（ / で入れ子）<input disabled={!!meta.trashedAt||organizing} key={record?.id+':category:'+meta.category} defaultValue={meta.category} maxLength={200} onBlur={e=>{e.target.value=categoryPath(e.target.value);changeMeta({category:e.target.value});}} list="note-categories"/></label><datalist id="note-categories">{categories.map(c=><option key={c} value={c}/>)}</datalist>
         <button disabled={organizing||importing||attaching} onClick={()=>setCategoryManager(true)}>カテゴリの追加・移動・タグ化</button>
+        <section className="kn-settings-group"><h3>ChatGPT BOT・自動タグ</h3><button aria-pressed={bot.enabled} onClick={()=>bot.enable(!bot.enabled)}><Sparkles size={16}/>{bot.enabled?'BOTを停止する':'BOTを有効にする'}</button><p>{bot.enabled?'入力が止まると自動でタグを付けます。手動タグは上書きしません。':'有効にするとOpenAI APIでタグを生成します。'}</p>{bot.enabled&&<><button disabled={!record||!!meta.aiTagDisabled} onClick={bot.refresh}>現在のメモをタグ付けする</button><label><input type="checkbox" checked={!!meta.aiTagDisabled} disabled={!record} onChange={e=>changeMeta({aiTagDisabled:e.target.checked})}/>このメモはAIに送信しない</label></>}{!!meta.aiTags?.length&&<p>AIタグ：{meta.aiTags.join('、')}</p>}</section>
         <label>タグ（カンマ区切り）<input disabled={!!meta.trashedAt||organizing} key={record?.id+':tags:'+meta.tags.join(',')} defaultValue={meta.tags.join(', ')} onBlur={e=>changeMeta({tags:[...new Set(e.target.value.split(/[,、]/).map(t=>t.trim()).filter(Boolean))].slice(0,50)})}/></label>
         <button onClick={()=>changeMeta({pinned:!meta.pinned})}><Pin size={16}/>{meta.pinned?'ピン留めを解除':'一覧の上にピン留め'}</button>
         {meta.isTodo&&<label className="notes-todo"><input type="checkbox" checked={!!meta.completed} onChange={e=>changeMeta({completed:e.target.checked})}/>このToDoを完了</label>}

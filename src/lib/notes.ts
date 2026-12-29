@@ -10,7 +10,7 @@ import type {CRMLink} from './crm-links';
 
 export type NoteBlock = { id: string; x: number; y: number; w: number; h: number; html: string; background?: string; layerId?: string };
 export type Attachment = { id: string; name: string; mime: string; size: number; sourceId?: string; pending?: boolean };
-export type NoteMeta = { category: string; tags: string[]; autoTitle?:boolean; alias?: string; relatedNotes?: {id:string;reason:string}[]; pinned?: boolean; referencePins?:string[]; crmLinks?:CRMLink[]; sourceId?: string; sourceNotebook?: string;
+export type NoteMeta = { category: string; tags: string[]; autoTitle?:boolean; aiTags?:string[]; aiTagBasis?:string; aiTagExcluded?:string[]; aiTagDisabled?:boolean; alias?: string; relatedNotes?: {id:string;reason:string}[]; pinned?: boolean; referencePins?:string[]; crmLinks?:CRMLink[]; sourceId?: string; sourceNotebook?: string;
   deviceRecovery?:{sourceId:string;snapshot:string;stage?:'pending'|'complete';originalId?:string};
   sourceCreated?: string; sourceUpdated?: string; sourceMarkdown?: string; sourceFormat?: string; sourceTitle?: string;
   trashedAt?: string; importState?: 'pending' | 'complete'; isTodo?: boolean; completed?: boolean; due?: string;
@@ -142,7 +142,7 @@ const markdown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fen
 markdown.addRule('tasks', { filter: 'input', replacement: (_content, node) => (node as HTMLInputElement).checked ? '[x] ' : '[ ] ' });
 export function exportMarkdown(record: NoteRecord) {
   const meta = record.content.note || { category: '', tags: [] };
-  const header = { canvas_id: record.id, title: record.title, category: meta.category, tags: meta.tags,
+  const header = { canvas_id: record.id, title: record.title, category: meta.category, tags: meta.tags, ai_tags:meta.aiTags||[],
     source_id: meta.sourceId || null, source_notebook: meta.sourceNotebook || null, updated_at: new Date(record.updated_at).toISOString() };
   const body = [(record.content as NoteDoc&{fixedNote?:{html:string}}).fixedNote?.html||'',...(record.content.blocks||[]).map(b=>b.html)].map(html=>markdown.turndown(cleanHTML(html))).filter(Boolean).join('\n\n');
   return '---\n' + Object.entries(header).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n# ' + record.title + '\n\n' + body + '\n\n' +

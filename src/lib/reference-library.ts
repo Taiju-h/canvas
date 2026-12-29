@@ -1,4 +1,5 @@
 import type {NoteRecord} from './notes';
+import {allNoteTags} from './auto-tags';
 import {noteAssets,type NoteAsset} from './note-files';
 import {crmLinks,type CRMLink} from './crm-links';
 import {safeReferenceURL} from './note-links';
@@ -29,7 +30,7 @@ export function noteReferenceEntries(record:NoteRecord):ReferenceEntry[]{
   function add(kind:ReferenceKind,key:string,title:string,extra:Partial<ReferenceEntry>={}){
     if(rows.has(key))return;
     rows.set(key,{id:record.id+':'+key,key,kind,documentId:record.id,title:title||record.title,parentTitle:record.title,
-      category:meta?.category||'',tags:meta?.tags||[],pinned:referencePinned(record,key),updatedAt:record.updated_at,excerpt,searchText:fullText,crmLinks:crmLinks(meta?.crmLinks),...extra});
+      category:meta?.category||'',tags:allNoteTags(meta),pinned:referencePinned(record,key),updatedAt:record.updated_at,excerpt,searchText:fullText,crmLinks:crmLinks(meta?.crmLinks),...extra});
   }
   add('note','note',record.title);
   const assets=noteAssets(record),mediaInfo=new Map<string,{title:string;targetURL?:string}>();
