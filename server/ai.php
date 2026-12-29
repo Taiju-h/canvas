@@ -80,27 +80,38 @@ function kn_ai_credentials(PDO $db,string $actor): void
     $localhost=in_array($_SERVER['REMOTE_ADDR'] ?? '',['127.0.0.1','::1'],true)&&preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/D',(string)($_SERVER['HTTP_HOST'] ?? ''));
     if(!$localhost&&(empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'))canvas_json(['error'=>'HTTPSでBOT設定を開いてください'],400);
     $body=canvas_body();$action=$body['action'] ?? '';
+    // Bind an explicit UI operation to the account whose settings were opened.
+    if(array_key_exists('accountId',$body)&&$body['accountId']!==$actor)canvas_json(['error'=>'利用者が変わりました。BOT設定を開き直してください'],409);
     if($action==='delete'){
         $db->prepare('DELETE FROM canvas_ai_credentials WHERE owner_id=?')->execute([$actor]);
         canvas_json(kn_ai_status($db,$actor));
     }
+    if($action==='test'){
+        $key=kn_ai_guard($db,$actor);
+        // Test only the stored key. Failure is independent of, and never deletes, the saved setting.
+        kn_ai_request($key,'responses',[
+            'model'=>kn_ai_tag_model(),'input'=>'Reply only OK.','max_output_tokens'=>32,'store'=>false
+        ],false,20);
+        canvas_json(['connected'=>true]);
+    }
     if($action!=='save')canvas_json(['error'=>'操作が不正です'],400);
     $key=is_string($body['key'] ?? null)?trim($body['key']):'';
     if(!preg_match('/^sk-[A-Za-z0-9_-]{15,2048}$/D',$key))canvas_json(['error'=>'OpenAI APIキーの形式を確認してください'],400);
-    if(!function_exists('curl_init')||!function_exists('openssl_encrypt'))canvas_json(['error'=>'サーバーのcURL・OpenSSL拡張が必要です'],503);
-    // Seal before sending; successful validation replaces the previous key atomically.
+    if(!function_exists('openssl_encrypt')||!function_exists('openssl_decrypt'))canvas_json(['error'=>'キー保存にはサーバーのOpenSSL拡張が必要です'],503);
+    // Persist and read back independently of OpenAI availability or billing.
+    // Keep the session lock through this short DB operation; no outbound API call.
     $sealed=kn_ai_seal($key,$actor);
-    kn_ai_rate_limit();
-    kn_ai_request($key,'responses',[
-        'model'=>kn_ai_tag_model(),'input'=>'Reply only OK.','max_output_tokens'=>32,'store'=>false
-    ],false,20);
-    // Reopen the session to recheck sign-out/CSRF and live device authorization after the network call.
-    canvas_session();
-    if(canvas_current_actor()!==$actor||!canvas_csrf_valid())canvas_json(['error'=>'セッションを更新してください'],403);
-    $db->prepare('INSERT INTO canvas_ai_credentials (owner_id,encrypted_key,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE encrypted_key=VALUES(encrypted_key),updated_at=VALUES(updated_at)')
-        ->execute([$actor,$sealed,canvas_now()]);
-    canvas_json(kn_ai_status($db,$actor));
+    $db->beginTransaction();
+    try{
+        $db->prepare('INSERT INTO canvas_ai_credentials (owner_id,encrypted_key,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE encrypted_key=VALUES(encrypted_key),updated_at=VALUES(updated_at)')
+            ->execute([$actor,$sealed,canvas_now()]);
+        $saved=kn_ai_saved_key($db,$actor);
+        if($saved===null||!hash_equals($key,$saved))throw new RuntimeException('Credential write verification failed');
+        $db->commit();
+    }catch(Throwable $error){if($db->inTransaction())$db->rollBack();throw $error;}
+    canvas_json(['configured'=>true,'personal'=>true,'server'=>kn_ai_env_key()!=='']);
 }
+
 function kn_ai_request(string $key,string $path, array $data, bool $multipart=false,int $timeout=90): array
 {
     $handle=curl_init('https://api.openai.com/v1/'.$path);
@@ -122,7 +133,17 @@ function kn_ai_request(string $key,string $path, array $data, bool $multipart=fa
     $result=is_string($response)?json_decode($response,true):null;
     if (!is_array($result)||$status<200||$status>=300){
         error_log('KaeruNote AI returned HTTP '.$status);
-        canvas_json(['error'=>'AI処理に失敗しました。APIの設定・残高・通信状態を確認してください（HTTP '.$status.'）'],502);
+        $code=is_array($result)?($result['error']['code'] ?? ''):'';
+        $reason=match(true){
+            $status===401=>'OpenAI APIキーが無効か、失効しています',
+            $status===403=>'OpenAIプロジェクトのAPI権限を確認してください',
+            $status===429&&$code==='insufficient_quota'=>'OpenAI APIの利用残高・支払い設定を確認してください（ChatGPTの契約とは別です）',
+            $status===429=>'OpenAI APIの利用制限に達しました。時間を置いて再試行してください',
+            $status===400||$status===404=>'OpenAIのモデル設定・利用権限を確認してください',
+            $status===0=>'サーバーからOpenAIへの通信ができません',
+            default=>'OpenAI APIの応答に問題がありました',
+        };
+        canvas_json(['error'=>$reason.'（HTTP '.$status.'）'],502);
     }
     return $result;
 }

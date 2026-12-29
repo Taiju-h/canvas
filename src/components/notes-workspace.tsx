@@ -2016,7 +2016,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         {meta.sourceNotebook&&<p>元のノートブック<br/>{meta.sourceNotebook}</p>}
       </aside>}
     </div>
-    {!sharedAccess&&botSettingsOpen&&<BotSettings bot={bot} onClose={()=>setBotSettingsOpen(false)} onChanged={setAiConfigured}/>}
+    {!sharedAccess&&botSettingsOpen&&<BotSettings accountId={accountId} bot={bot} onClose={()=>setBotSettingsOpen(false)} onChanged={setAiConfigured}/>}
     {reminderOpen&&record&&<div className="notes-modal"><section role="dialog" aria-modal="true" aria-labelledby="kn-reminder-title"><div className="notes-settings-title"><h2 id="kn-reminder-title">リマインダー</h2><button aria-label="閉じる" onClick={()=>setReminderOpen(false)}><X size={20}/></button></div><label>日時 <input type="datetime-local" value={reminderDraft} onChange={e=>setReminderDraft(e.target.value)}/></label><p>設定した日時はホームのリマインダー一覧で確認できます。閉じている間の端末通知には未対応です。</p><div className="notes-dialog-actions">{meta.due&&<button onClick={()=>{changeMeta({due:undefined});setReminderOpen(false);}}>解除</button>}<button className="notes-primary" disabled={!reminderDraft||!Number.isFinite(Date.parse(reminderDraft))} onClick={()=>{changeMeta({due:new Date(reminderDraft).toISOString(),completed:false});setReminderOpen(false);}}>設定</button></div></section></div>}
     {recoveryOpen&&<DeviceRecoveryDialog accountId={accountId} onClose={()=>setRecoveryOpen(false)} onArchived={notes.forgetRecoverySource} onSettle={notes.settleSaves}/>}
     {privateSession&&devicesOpen&&<PrivateDeviceManager session={privateSession} onClose={()=>setDevicesOpen(false)} onRevoked={()=>{setDevicesOpen(false);onPrivateRevoked?.();}}/>}

@@ -9,20 +9,21 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     return {id,title:'メモ '+i,revision:1,updated_at:1000+i,content:{version:1,grid:'none',snap:false,items:[],layers:[{id:'ink',name:'描画',visible:true,locked:false,studioKind:'canvas'},{id:'layout',name:'レイアウト',visible:true,locked:false,studioKind:'layout'}],blocks:[{id:'block-'+i,layerId:'layout',x:150,y:220,w:350,h:140,html:'<p>自由配置の文章 '+i+'</p>'}],fixedNote:{html:'<p>本文 '+i+'</p>',visible:true,locked:false},note:{category:'漫画',tags:['アイデア'],pinned:i===1},attachments:[]}};
   };
   const docs=new Map(Array.from({length:56},(_,i)=>{const d=makeRecord(i+1);return[d.id,d];}));
-  let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null,personalKey=false,keyWrites=0;
+  let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null,personalKey=false,keyWrites=0,keyTests=0,testFails=true,sessionToken="fixture",remoteAccount=accountId;
   const fakeKey="sk-fixture-"+"x".repeat(30);
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
     if(url.pathname==='/canvas/api.php'){
       const api=url.searchParams.get('path');
-      if(api==='/api/session'){sessionRequests++;return json({authenticated:true,accountId,csrfToken:'fixture'});}
+      if(api==='/api/session'){sessionRequests++;return json({authenticated:true,accountId:remoteAccount,csrfToken:sessionToken});}
       if(api==='/api/ai')return json({configured:personalKey,personal:personalKey,server:false});
       if(api==='/api/ai/credentials'){
         const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());
-        assert.equal(req.headers['x-csrf-token'],'fixture');
+        assert.equal(req.headers['x-csrf-token'],sessionToken);assert.equal(data.accountId,accountId);
         if(data.action==='save'){if(data.key!==fakeKey)return json({error:'APIキーを確認してください'},502);personalKey=true;keyWrites++;}
         else if(data.action==='delete'){personalKey=false;}
+        else if(data.action==='test'){assert.ok(personalKey);assert.ok(!('key' in data));keyTests++;return testFails?json({error:'OpenAI APIの利用残高を確認してください（HTTP 429）'},502):json({connected:true});}
         return json({configured:personalKey,personal:personalKey,server:false});
       }
       if(api==='/api/ai/tags'){const chunks=[];for await(const c of req)chunks.push(c);lastTagRequest=JSON.parse(Buffer.concat(chunks).toString());tagCalls++;return json({tags:['海外案件','地盤改良','アイデア']});}
@@ -85,21 +86,45 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await page.waitForFunction(()=>!!document.querySelector('.notes-fixed-editor'));
     assert.equal(tagCalls,0,'API may not be called before account-local opt-in');
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    // Open BOT immediately after cached startup, before the ordinary idle connection.
+    await page.reload();await home.waitFor();
+    const sessionBeforeBot=sessionRequests;sessionToken='fresh-fixture';
     await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
     const botDialog=page.getByRole('dialog',{name:'ChatGPT BOT'});
     await botDialog.getByText('APIキー未登録',{exact:true}).waitFor();
+    assert.ok(sessionRequests>sessionBeforeBot,'explicit BOT settings must connect without waiting for idle sync');
     assert.equal(await botDialog.getByRole('button',{name:'自動タグを有効にする'}).isDisabled(),true);
     const keyInput=botDialog.getByLabel('OpenAI APIキー');
     assert.equal(await keyInput.getAttribute('type'),'password');
     await keyInput.fill('sk-fixture-invalid');
-    await botDialog.getByRole('button',{name:'接続テストして保存'}).click();
+    await botDialog.getByRole('button',{name:'APIキーを保存'}).click();
     await botDialog.getByRole('alert').waitFor();
-    assert.equal(keyWrites,0);assert.equal(await keyInput.inputValue(),'');
+    assert.equal(keyWrites,0);assert.equal(await keyInput.inputValue(),'sk-fixture-invalid','failed save must preserve input');
     await keyInput.fill(fakeKey);
-    await botDialog.getByRole('button',{name:'接続テストして保存'}).click();
+    await botDialog.getByRole('button',{name:'APIキーを保存'}).click();
     await botDialog.getByText('APIキー登録済み',{exact:true}).waitFor();
     assert.equal(keyWrites,1);assert.equal(await keyInput.inputValue(),'');
+    assert.equal(keyTests,0,'saving the key must not depend on provider connectivity');
     assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes(fakeKey));
+    await botDialog.getByRole('button',{name:'接続テスト',exact:true}).click();
+    await botDialog.getByRole('alert').filter({hasText:'保存済みのキーはそのまま'}).waitFor();
+    assert.equal(keyTests,1);assert.equal(personalKey,true);
+    await botDialog.getByRole('button',{name:'BOT設定を閉じる'}).click();
+    await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
+    await botDialog.getByText('APIキー登録済み',{exact:true}).waitFor();
+    assert.equal(await keyInput.inputValue(),'');
+    testFails=false;
+    await botDialog.getByRole('button',{name:'接続テスト',exact:true}).click();
+    await botDialog.getByText('OpenAI APIに接続できました。',{exact:true}).waitFor();
+    assert.equal(keyTests,2);
+    // Refuse a key write if the active server account has changed.
+    await keyInput.fill(fakeKey);
+    remoteAccount='other-account';
+    await botDialog.getByRole('button',{name:'APIキーを保存'}).click();
+    await botDialog.getByRole('alert').filter({hasText:'現在の利用者とサーバーの登録情報が一致しません'}).waitFor();
+    assert.equal(keyWrites,1);assert.equal(await keyInput.inputValue(),fakeKey);
+    remoteAccount=accountId;
+    await keyInput.fill('');
     page.once('dialog',dialog=>dialog.accept());
     await botDialog.getByRole('button',{name:'自動タグを有効にする'}).click();
     await botDialog.getByRole('button',{name:'BOT設定を閉じる'}).click();

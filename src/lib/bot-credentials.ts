@@ -1,0 +1,53 @@
+import {fetchWithTimeout} from './network';
+import {cachedSession,nativePrivateRequired,type Session} from './offline-session';
+
+export type KeyStatus={configured:boolean;personal:boolean;server:boolean};
+type Action={action:'save';key:string}|{action:'delete'}|{action:'test'};
+const endpoint=(path:string)=>'/canvas/api.php?path='+encodeURIComponent(path);
+
+async function readJSON(response:Response):Promise<Record<string,unknown>>{
+  const result=await response.json().catch(()=>null);
+  if(!response.ok)throw new Error(typeof result?.error==='string'?result.error:'サーバーとの通信に失敗しました（HTTP '+response.status+'）');
+  if(!result||typeof result!=='object'||Array.isArray(result))throw new Error('サーバーから設定結果を確認できませんでした');
+  return result;
+}
+function statusOf(result:Record<string,unknown>):KeyStatus{
+  if(typeof result.configured!=='boolean'||typeof result.personal!=='boolean'||typeof result.server!=='boolean')
+    throw new Error('APIキーの状態を取得できません。サーバーを最新版に更新してください');
+  return {configured:result.configured,personal:result.personal,server:result.server};
+}
+/** A deliberate settings operation may connect before the normal idle sync.
+ * Never change the active account, local cache or global offline state here.
+ */
+async function authorizedSession(accountId:string):Promise<Session>{
+  if(!navigator.onLine)throw new Error('APIキーの設定にはインターネット接続が必要です');
+  const response=await fetchWithTimeout(endpoint('/api/session'),{credentials:'same-origin',cache:'no-store'},8000);
+  const session=await readJSON(response) as Session;
+  const requiresPrivate=nativePrivateRequired()||cachedSession()?.privateAccess===true;
+  if(requiresPrivate&&(!session.privateAccess||session.deviceAuthorized!==true)||session.privateAccess&&session.deviceAuthorized!==true){
+    window.dispatchEvent(new Event('kaerunote-device-denied'));
+    throw new Error('端末の登録状態を確認してください');
+  }
+  if(!session.authenticated||session.accountId!==accountId||typeof session.csrfToken!=='string'||!session.csrfToken)
+    throw new Error('現在の利用者とサーバーの登録情報が一致しません。オンライン接続を確認してください');
+  return session;
+}
+export async function loadBotCredentials(accountId:string):Promise<KeyStatus>{
+  await authorizedSession(accountId);
+  return statusOf(await readJSON(await fetchWithTimeout(endpoint('/api/ai'),{credentials:'same-origin',cache:'no-store'},10000)));
+}
+export async function changeBotCredentials(accountId:string,operation:Action):Promise<KeyStatus|{connected:true}>{
+  const session=await authorizedSession(accountId);
+  const result=await readJSON(await fetchWithTimeout(endpoint('/api/ai/credentials'),{
+    method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken!},
+    body:JSON.stringify({...operation,accountId})
+  },30000));
+  if(operation.action==='test'){
+    if(result.connected!==true)throw new Error('接続テスト結果を確認できませんでした。キーの保存状態は変更していません');
+    return {connected:true};
+  }
+  const status=statusOf(result);
+  if(operation.action==='save'&&!status.personal||operation.action==='delete'&&status.personal)
+    throw new Error('サーバーでAPIキーの変更を確認できませんでした');
+  return status;
+}

@@ -139,8 +139,15 @@ if ($path === '/api/ai' || str_starts_with($path, '/api/ai/')) {
         kn_ai_action(canvas_db(),$actor,substr($path,8));
     } catch (Throwable $error) {
         // Never log exception details or request bodies on credential endpoints.
-        error_log('KaeruNote AI operation failed');
-        canvas_json(['error'=>'AI設定を読み込めません。DB更新・サーバー設定を確認してください'],503);
+        $dbCode=$error instanceof PDOException?(int)($error->errorInfo[1] ?? 0):0;
+        error_log('KaeruNote AI operation failed; DB code '.$dbCode);
+        $message=match($dbCode){
+            1146=>'APIキー保存用のDBテーブルがありません。サーバーの更新を実行してください',
+            1142,1143=>'APIキー保存用DBのアクセス権限を確認してください',
+            1452=>'利用者の登録情報とDBが一致していません。サーバー設定を確認してください',
+            default=>'AI設定の保存・読み込みに失敗しました。DB更新・サーバー設定を確認してください',
+        };
+        canvas_json(['error'=>$message],503);
     }
 }
 if ($path === '/api/note-workspace') {
