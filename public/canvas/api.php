@@ -129,15 +129,19 @@ if ($path === '/api/next-title') {
     }
 }
 
-if ($path === '/api/ai' && $method === 'GET') {
-    canvas_json(['configured'=>trim((string)(getenv('KAERUNOTE_OPENAI_API_KEY') ?: ''))!=='']);
-}
-if (str_starts_with($path, '/api/ai/')) {
-    if ($method !== 'POST') canvas_json(['error'=>'操作が不正です'],405);
+if ($path === '/api/ai' || str_starts_with($path, '/api/ai/')) {
     $actor=canvas_current_actor();
     if (!$actor) canvas_json(['error'=>'ログインが必要です'],401);
     require_once dirname(__DIR__,2).'/server/ai.php';
-    kn_ai_action(canvas_db(),$actor,substr($path,8));
+    try {
+        if ($path === '/api/ai' && $method==='GET') canvas_json(kn_ai_status(canvas_db(),$actor));
+        if (!str_starts_with($path,'/api/ai/') || $method!=='POST') canvas_json(['error'=>'操作が不正です'],405);
+        kn_ai_action(canvas_db(),$actor,substr($path,8));
+    } catch (Throwable $error) {
+        // Never log exception details or request bodies on credential endpoints.
+        error_log('KaeruNote AI operation failed');
+        canvas_json(['error'=>'AI設定を読み込めません。DB更新・サーバー設定を確認してください'],503);
+    }
 }
 if ($path === '/api/note-workspace') {
     $actor = canvas_current_actor();

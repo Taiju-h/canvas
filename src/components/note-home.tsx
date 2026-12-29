@@ -7,7 +7,7 @@ import {allNoteTags} from '@/lib/auto-tags';
 import type {useAutoTags} from '@/lib/use-auto-tags';
 import '../note-home.css';
 
-export default function NoteHome({rows,ready,busy,error,onOpen,onCreate,onFolders,onSettings,onPin,onDismissError,bot}:{rows:NoteIndex[];ready:boolean;busy:boolean;error:string;onOpen:(id:string)=>void;onCreate:()=>void;onFolders:()=>void;onSettings:()=>void;onPin:(id:string)=>void;onDismissError:()=>void;bot:ReturnType<typeof useAutoTags>}){
+export default function NoteHome({rows,ready,busy,error,onOpen,onCreate,onFolders,onSettings,onBotSettings,onPin,onDismissError,bot}:{rows:NoteIndex[];ready:boolean;busy:boolean;error:string;onOpen:(id:string)=>void;onCreate:()=>void;onFolders:()=>void;onSettings:()=>void;onBotSettings:()=>void;onPin:(id:string)=>void;onDismissError:()=>void;bot:ReturnType<typeof useAutoTags>}){
   const [query,setQuery]=useState('');
   const [remindersOnly,setRemindersOnly]=useState(false);
   const [now,setNow]=useState(Date.now);
@@ -28,7 +28,7 @@ export default function NoteHome({rows,ready,busy,error,onOpen,onCreate,onFolder
   };
   return <section className="kn-home" aria-label="メモのホーム">
     <header className="kn-home-header"><h1>KaeruNote</h1><div>
-      <button className="kn-bot-button" title={bot.enabled?'ChatGPT BOTを停止':'ChatGPT BOTを有効にする'} aria-label="ChatGPT BOT" aria-pressed={bot.enabled} onClick={()=>bot.enable(!bot.enabled)}><Sparkles size={19}/><span>BOT</span>{bot.status==='thinking'&&<i className="kn-bot-thinking"/>}</button>
+      <button className="kn-bot-button" title="ChatGPT BOT設定" aria-label="ChatGPT BOT" aria-pressed={bot.enabled} onClick={onBotSettings}><Sparkles size={19}/><span>BOT</span>{bot.status==='thinking'&&<i className="kn-bot-thinking"/>}</button>
       <button title="リマインダー" aria-label="リマインダー" aria-pressed={remindersOnly} onClick={()=>setRemindersOnly(v=>!v)}><Bell size={22}/>{reminders.some(row=>(reminderTime(row)??Infinity)<=now)&&<i className="kn-home-dot"/>}</button>
       <button title="フォルダ" aria-label="フォルダ" onClick={onFolders}><Folder size={22}/></button>
       <button title="設定" aria-label="設定" onClick={onSettings}><Settings2 size={22}/></button>

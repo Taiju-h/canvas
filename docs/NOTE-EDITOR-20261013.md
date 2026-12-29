@@ -32,7 +32,7 @@
 
 ## AIのサーバー設定
 
-APIキーはPHPサーバーの環境変数 `KAERUNOTE_OPENAI_API_KEY` にのみ設定する。クライアントやリポジトリに保存しない。必要なら `KAERUNOTE_AI_MODEL`、`KAERUNOTE_TRANSCRIBE_MODEL` でモデルを指定する。PHP cURL拡張が必要。
+APIキーはBOT設定でアカウントごとに登録し、サーバーDBに暗号化保存できる。未登録時は従来のPHPサーバー環境変数 `KAERUNOTE_OPENAI_API_KEY` を使う。キーはクライアントやリポジトリに保存しない。必要なら `KAERUNOTE_AI_MODEL`、`KAERUNOTE_TRANSCRIBE_MODEL` でモデルを指定する。PHP cURL拡張が必要。
 
 送信前に対象を画面で確認する。関連ノート解析では候補のタイトル・分類・本文抜粋も送る。APIには `store: false` を指定し、返された関連IDは所有者の候補一覧に限定する。API利用料金は契約に従う。実API接続はキーを設定した環境で確認する。
 

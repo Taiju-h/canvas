@@ -58,3 +58,11 @@ CREATE TABLE IF NOT EXISTS canvas_note_workspace (
   revision INT UNSIGNED NOT NULL DEFAULT 0,
   CONSTRAINT fk_canvas_note_workspace_owner FOREIGN KEY (owner_id) REFERENCES canvas_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- User-supplied AI credentials are encrypted with an account-bound server key.
+CREATE TABLE IF NOT EXISTS canvas_ai_credentials (
+  owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  encrypted_key VARBINARY(4096) NOT NULL,
+  updated_at BIGINT UNSIGNED NOT NULL,
+  CONSTRAINT fk_canvas_ai_credentials_owner FOREIGN KEY (owner_id) REFERENCES canvas_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

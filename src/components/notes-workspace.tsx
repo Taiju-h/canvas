@@ -55,6 +55,7 @@ import {clipboardRaster} from '@/lib/clipboard-raster';
 import DeviceRecoveryDialog from './device-recovery-dialog';
 import {Database,Bell,Sparkles} from 'lucide-react';
 import NoteHome from './note-home';
+import BotSettings from './bot-settings';
 import {useAutoTags} from '@/lib/use-auto-tags';
 import {allNoteTags,tagKey} from '@/lib/auto-tags';
 
@@ -229,6 +230,7 @@ function storedSidebar(){try{return localStorage.getItem('canvas-notes-sidebar')
 export default function NotesWorkspace({accountId,sharedAccess,privateSession,onPrivateRevoked}:{accountId:string;sharedAccess?:SharedAccess;privateSession?:Session;onPrivateRevoked?:()=>void}){
   const notes=useNotes(accountId,sharedAccess);const {record}=notes;
   const bot=useAutoTags(accountId,notes,!sharedAccess);
+  const [botSettingsOpen,setBotSettingsOpen]=useState(false);
   const [homeOpen,setHomeOpen]=useState(()=>!sharedAccess&&new URL(location.href).searchParams.get('view')!=='organize');
   const [reminderOpen,setReminderOpen]=useState(false);const [reminderDraft,setReminderDraft]=useState('');
   const [devicesOpen,setDevicesOpen]=useState(false);
@@ -1601,7 +1603,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     onPointerMoveCapture={touchButtons.onPointerMoveCapture} onPointerUpCapture={touchButtons.onPointerUpCapture} onPointerCancelCapture={touchButtons.onPointerCancelCapture} onClickCapture={touchButtons.onClickCapture} onContextMenuCapture={touchButtons.onContextMenuCapture}
     onContextMenu={event=>{if(homeOpen||organizerOpen||referenceView)return;event.preventDefault();openWorkspaceMenu(event.target as Element,event.clientX,event.clientY);}}>
     {workspaceMenu&&<WorkspaceContextMenu point={workspaceMenu} items={workspaceMenuItems()} onClose={()=>setWorkspaceMenu(null)}/>}
-    {homeOpen&&<NoteHome rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')} bot={bot}/>}
+    {homeOpen&&<NoteHome rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onBotSettings={()=>setBotSettingsOpen(true)} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')} bot={bot}/>}
     <header className="notes-header notes-header-compact">
       {!sharedAccess&&<button className="notes-header-icon" aria-label="ホームへ戻る" title="ホームへ戻る" disabled={importing||attaching||organizing||notes.busy} onClick={()=>void returnHome()}><ChevronLeft size={22}/></button>}
       {!sharedAccess&&<button className="notes-header-icon notes-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'} aria-expanded={sidebar} aria-controls="notes-file-navigation" title={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'}>{sidebar?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button>}
@@ -1960,11 +1962,12 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         {shortcutHelpButton()}
         <section className="kn-settings-group">
           <h3>ChatGPT接続</h3>
-          <p>接続状態：{aiConfigured===null?'確認中':aiConfigured?'利用できます':'APIキー未設定'}</p>
+          <p>接続状態：{aiConfigured===null?'確認中':aiConfigured?'APIキー登録済み':'APIキー未設定'}</p>
+          <button onClick={()=>setBotSettingsOpen(true)}><Sparkles size={16}/>APIキー・BOT設定</button>
           <p>ノート整理・関連ノート解析・音声文字起こしに対応。実行時だけ必要な内容をOpenAI APIへ送信します。オフラインでは使いません。</p>
           <button disabled={aiBusy||!aiConfigured} onClick={()=>void callChatGPT('organize')}>{aiBusy?'解析中…':'現在のノートを整理する'}</button>
           <button disabled={aiBusy||!aiConfigured} onClick={()=>aiAudioInput.current?.click()}>音声を文字起こし</button>
-          <p>サーバー側の環境変数 KAERUNOTE_OPENAI_API_KEY が必要です。キーをGitに入れないでください。</p>
+          
           {aiResult&&<div className="kn-ai-result"><label>AIの結果（編集可能）<textarea rows={9} value={aiResult} onChange={e=>setAiResult(e.target.value)}/></label>
             <button onClick={insertAIResult}>確認してノート末尾に追加</button>
             <button onClick={()=>setAiResult('')}>破棄</button></div>}
@@ -2013,6 +2016,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         {meta.sourceNotebook&&<p>元のノートブック<br/>{meta.sourceNotebook}</p>}
       </aside>}
     </div>
+    {!sharedAccess&&botSettingsOpen&&<BotSettings bot={bot} onClose={()=>setBotSettingsOpen(false)} onChanged={setAiConfigured}/>}
     {reminderOpen&&record&&<div className="notes-modal"><section role="dialog" aria-modal="true" aria-labelledby="kn-reminder-title"><div className="notes-settings-title"><h2 id="kn-reminder-title">リマインダー</h2><button aria-label="閉じる" onClick={()=>setReminderOpen(false)}><X size={20}/></button></div><label>日時 <input type="datetime-local" value={reminderDraft} onChange={e=>setReminderDraft(e.target.value)}/></label><p>設定した日時はホームのリマインダー一覧で確認できます。閉じている間の端末通知には未対応です。</p><div className="notes-dialog-actions">{meta.due&&<button onClick={()=>{changeMeta({due:undefined});setReminderOpen(false);}}>解除</button>}<button className="notes-primary" disabled={!reminderDraft||!Number.isFinite(Date.parse(reminderDraft))} onClick={()=>{changeMeta({due:new Date(reminderDraft).toISOString(),completed:false});setReminderOpen(false);}}>設定</button></div></section></div>}
     {recoveryOpen&&<DeviceRecoveryDialog accountId={accountId} onClose={()=>setRecoveryOpen(false)} onArchived={notes.forgetRecoverySource} onSettle={notes.settleSaves}/>}
     {privateSession&&devicesOpen&&<PrivateDeviceManager session={privateSession} onClose={()=>setDevicesOpen(false)} onRevoked={()=>{setDevicesOpen(false);onPrivateRevoked?.();}}/>}

@@ -5,27 +5,107 @@ declare(strict_types=1);
  * KaeruNote AI bridge: all API credentials stay on the server.
  * Notes are sent on explicit user action or after device-local opt-in to automatic tags.
  */
-function kn_ai_key(): string
+/** Account-bound encryption, with the existing server-only auth pepper as key material.
+ * The database alone cannot recover the API key; protect the INI and DB backups separately.
+ */
+function kn_ai_crypto_key(string $actor): string
+{
+    return hash_hkdf('sha256',(string)canvas_config()['auth']['pepper'],32,'KaeruNote AI credentials v1',$actor);
+}
+function kn_ai_seal(string $key,string $actor): string
+{
+    if(!function_exists('openssl_encrypt'))throw new RuntimeException('Encryption unavailable');
+    $nonce=random_bytes(12);$tag='';
+    $cipher=openssl_encrypt($key,'aes-256-gcm',kn_ai_crypto_key($actor),OPENSSL_RAW_DATA,$nonce,$tag,$actor,16);
+    if($cipher===false||strlen($tag)!==16)throw new RuntimeException('Encryption failed');
+    return "v1".$nonce.$tag.$cipher;
+}
+function kn_ai_unseal(string $sealed,string $actor): string
+{
+    if(!function_exists('openssl_decrypt')||substr($sealed,0,2)!=='v1'||strlen($sealed)<31)throw new RuntimeException('Credential unavailable');
+    $key=openssl_decrypt(substr($sealed,30),'aes-256-gcm',kn_ai_crypto_key($actor),OPENSSL_RAW_DATA,substr($sealed,2,12),substr($sealed,14,16),$actor);
+    if(!is_string($key)||$key==='')throw new RuntimeException('Credential unavailable');
+    return $key;
+}
+function kn_ai_saved_key(PDO $db,string $actor): ?string
+{
+    $q=$db->prepare('SELECT encrypted_key FROM canvas_ai_credentials WHERE owner_id=?');
+    $q->execute([$actor]);$sealed=$q->fetchColumn();
+    return is_string($sealed)?kn_ai_unseal($sealed,$actor):null;
+}
+function kn_ai_env_key(): string
 {
     return trim((string)(getenv('KAERUNOTE_OPENAI_API_KEY') ?: ''));
 }
-function kn_ai_guard(): void
+function kn_ai_key(PDO $db,string $actor): string
+{
+    return kn_ai_saved_key($db,$actor) ?? kn_ai_env_key();
+}
+function kn_ai_status(PDO $db,string $actor): array
+{
+    $personal=kn_ai_saved_key($db,$actor)!==null;
+    $server=kn_ai_env_key()!=='';
+    return ['configured'=>$personal||$server,'personal'=>$personal,'server'=>$server];
+}
+function kn_ai_auth(): void
 {
     if (!canvas_current_actor()) canvas_json(['error'=>'ログインが必要です'],401);
     if (!canvas_csrf_valid()) canvas_json(['error'=>'セッションを更新してください'],403);
-    if (kn_ai_key()==='') canvas_json(['error'=>'OpenAI APIキーがサーバーに設定されていません'],503);
-    if (!function_exists('curl_init')) canvas_json(['error'=>'PHP cURL 拡張が必要です'],503);
+}
+function kn_ai_rate_limit(): void
+{
     $now=time();
     $history=array_values(array_filter($_SESSION['kn_ai_rate'] ?? [],static fn($t)=>is_int($t)&&$t>$now-60));
     if (count($history)>=6) canvas_json(['error'=>'AI処理は1分間に6回までです'],429);
     $history[]=$now;$_SESSION['kn_ai_rate']=$history;
     session_write_close(); // Do not block other KaeruNote calls while the AI request runs.
 }
-function kn_ai_request(string $path, array $data, bool $multipart=false): array
+function kn_ai_guard(PDO $db,string $actor): string
+{
+    kn_ai_auth();
+    $key=kn_ai_key($db,$actor);
+    if ($key==='') canvas_json(['error'=>'BOT設定からOpenAI APIキーを登録してください'],503);
+    if (!function_exists('curl_init')) canvas_json(['error'=>'PHP cURL 拡張が必要です'],503);
+    kn_ai_rate_limit();
+    return $key;
+}
+function kn_ai_tag_model(): string
+{
+    return (string)(getenv('KAERUNOTE_TAG_MODEL') ?: (getenv('KAERUNOTE_AI_MODEL') ?: 'gpt-4.1-mini'));
+}
+/** The key is never included in response JSON, logs, note content or client storage. */
+function kn_ai_credentials(PDO $db,string $actor): void
+{
+    kn_ai_auth();
+    $localhost=in_array($_SERVER['REMOTE_ADDR'] ?? '',['127.0.0.1','::1'],true)&&preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/D',(string)($_SERVER['HTTP_HOST'] ?? ''));
+    if(!$localhost&&(empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'))canvas_json(['error'=>'HTTPSでBOT設定を開いてください'],400);
+    $body=canvas_body();$action=$body['action'] ?? '';
+    if($action==='delete'){
+        $db->prepare('DELETE FROM canvas_ai_credentials WHERE owner_id=?')->execute([$actor]);
+        canvas_json(kn_ai_status($db,$actor));
+    }
+    if($action!=='save')canvas_json(['error'=>'操作が不正です'],400);
+    $key=is_string($body['key'] ?? null)?trim($body['key']):'';
+    if(!preg_match('/^sk-[A-Za-z0-9_-]{15,2048}$/D',$key))canvas_json(['error'=>'OpenAI APIキーの形式を確認してください'],400);
+    if(!function_exists('curl_init')||!function_exists('openssl_encrypt'))canvas_json(['error'=>'サーバーのcURL・OpenSSL拡張が必要です'],503);
+    // Seal before sending; successful validation replaces the previous key atomically.
+    $sealed=kn_ai_seal($key,$actor);
+    kn_ai_rate_limit();
+    kn_ai_request($key,'responses',[
+        'model'=>kn_ai_tag_model(),'input'=>'Reply only OK.','max_output_tokens'=>32,'store'=>false
+    ],false,20);
+    // Reopen the session to recheck sign-out/CSRF and live device authorization after the network call.
+    canvas_session();
+    if(canvas_current_actor()!==$actor||!canvas_csrf_valid())canvas_json(['error'=>'セッションを更新してください'],403);
+    $db->prepare('INSERT INTO canvas_ai_credentials (owner_id,encrypted_key,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE encrypted_key=VALUES(encrypted_key),updated_at=VALUES(updated_at)')
+        ->execute([$actor,$sealed,canvas_now()]);
+    canvas_json(kn_ai_status($db,$actor));
+}
+function kn_ai_request(string $key,string $path, array $data, bool $multipart=false,int $timeout=90): array
 {
     $handle=curl_init('https://api.openai.com/v1/'.$path);
     if ($handle===false) canvas_json(['error'=>'AI接続を開始できません'],503);
-    $headers=['Authorization: Bearer '.kn_ai_key()];
+    $headers=['Authorization: Bearer '.$key];
     if (!$multipart) $headers[]='Content-Type: application/json';
     curl_setopt_array($handle,[
         CURLOPT_POST=>true,
@@ -33,7 +113,7 @@ function kn_ai_request(string $path, array $data, bool $multipart=false): array
         CURLOPT_POSTFIELDS=>$multipart?$data:json_encode($data,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE),
         CURLOPT_RETURNTRANSFER=>true,
         CURLOPT_CONNECTTIMEOUT=>10,
-        CURLOPT_TIMEOUT=>90,
+        CURLOPT_TIMEOUT=>$timeout,
         CURLOPT_FOLLOWLOCATION=>false,
         CURLOPT_SSL_VERIFYPEER=>true,
         CURLOPT_MAXREDIRS=>0,
@@ -75,7 +155,7 @@ function kn_ai_tag_strings(mixed $raw,int $limit): array
     }
     return $result;
 }
-function kn_ai_auto_tags(): void
+function kn_ai_auto_tags(string $key): void
 {
     $body=canvas_body();
     if(!is_array($body)||!is_string($body['text'] ?? null)||!is_string($body['title'] ?? null))
@@ -98,8 +178,8 @@ function kn_ai_auto_tags(): void
 要点の少ない短文には少数のタグで十分です。タグの前に#を付けず、1〜80文字に収めます。
 説明文・Markdownなしで、必ず {"tags":["タグ1","タグ2"]} のJSONオブジェクトだけを返してください。
 PROMPT;
-    $model=(string)(getenv('KAERUNOTE_TAG_MODEL') ?: (getenv('KAERUNOTE_AI_MODEL') ?: 'gpt-4.1-mini'));
-    $response=kn_ai_request('responses',[
+    $model=kn_ai_tag_model();
+    $response=kn_ai_request($key,'responses',[
         'model'=>$model,'instructions'=>$instruction,'max_output_tokens'=>500,'store'=>false,
         'input'=>json_encode($data,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE),
     ]);
@@ -111,8 +191,9 @@ PROMPT;
 }
 function kn_ai_action(PDO $db,string $actor,string $action): void
 {
-    kn_ai_guard();
-    if ($action==='tags')kn_ai_auto_tags();
+    if ($action==='credentials')kn_ai_credentials($db,$actor);
+    $key=kn_ai_guard($db,$actor);
+    if ($action==='tags')kn_ai_auto_tags($key);
     if ($action==='transcribe'){
         $file=$_FILES['audio'] ?? null;
         if (!is_array($file)||($file['error'] ?? -1)!==UPLOAD_ERR_OK||
@@ -123,7 +204,7 @@ function kn_ai_action(PDO $db,string $actor,string $action): void
         if (!in_array($ext,['mp3','mp4','mpeg','mpga','m4a','wav','webm','flac','ogg'],true))
             canvas_json(['error'=>'対応していない音声形式です'],400);
         $model=(string)(getenv('KAERUNOTE_TRANSCRIBE_MODEL') ?: 'gpt-4o-mini-transcribe');
-        $result=kn_ai_request('audio/transcriptions',[
+        $result=kn_ai_request($key,'audio/transcriptions',[
             'model'=>$model,
             'file'=>new CURLFile((string)$file['tmp_name'],(string)($file['type'] ?? 'audio/webm'),$name),
             'response_format'=>'json'
@@ -162,7 +243,7 @@ function kn_ai_action(PDO $db,string $actor,string $action): void
         $candidateText="\n\n候補一覧：\n".implode("\n",$lines);
     }
     $model=(string)(getenv('KAERUNOTE_AI_MODEL') ?: 'gpt-4.1-mini');
-    $response=kn_ai_request('responses',[
+    $response=kn_ai_request($key,'responses',[
         'model'=>$model,'instructions'=>$instruction,'max_output_tokens'=>1200,'store'=>false,
         'input'=>"タイトル: ".(string)$row['title']."\n本文:\n".$text.$candidateText,
     ]);

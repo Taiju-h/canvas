@@ -9,13 +9,22 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     return {id,title:'メモ '+i,revision:1,updated_at:1000+i,content:{version:1,grid:'none',snap:false,items:[],layers:[{id:'ink',name:'描画',visible:true,locked:false,studioKind:'canvas'},{id:'layout',name:'レイアウト',visible:true,locked:false,studioKind:'layout'}],blocks:[{id:'block-'+i,layerId:'layout',x:150,y:220,w:350,h:140,html:'<p>自由配置の文章 '+i+'</p>'}],fixedNote:{html:'<p>本文 '+i+'</p>',visible:true,locked:false},note:{category:'漫画',tags:['アイデア'],pinned:i===1},attachments:[]}};
   };
   const docs=new Map(Array.from({length:56},(_,i)=>{const d=makeRecord(i+1);return[d.id,d];}));
-  let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null;
+  let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null,personalKey=false,keyWrites=0;
+  const fakeKey="sk-fixture-"+"x".repeat(30);
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
     if(url.pathname==='/canvas/api.php'){
       const api=url.searchParams.get('path');
       if(api==='/api/session'){sessionRequests++;return json({authenticated:true,accountId,csrfToken:'fixture'});}
+      if(api==='/api/ai')return json({configured:personalKey,personal:personalKey,server:false});
+      if(api==='/api/ai/credentials'){
+        const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());
+        assert.equal(req.headers['x-csrf-token'],'fixture');
+        if(data.action==='save'){if(data.key!==fakeKey)return json({error:'APIキーを確認してください'},502);personalKey=true;keyWrites++;}
+        else if(data.action==='delete'){personalKey=false;}
+        return json({configured:personalKey,personal:personalKey,server:false});
+      }
       if(api==='/api/ai/tags'){const chunks=[];for await(const c of req)chunks.push(c);lastTagRequest=JSON.parse(Buffer.concat(chunks).toString());tagCalls++;return json({tags:['海外案件','地盤改良','アイデア']});}
       if(api==='/api/note-workspace')return json({categories:['漫画'],revision:1});
       if(api==='/api/notes-index')return json({documents:[...docs.values()].map(d=>({id:d.id,title:d.title,revision:d.revision,updated_at:d.updated_at,note:d.content.note,excerpt:d.content.fixedNote.html.replace(/<[^>]*>/g,'')+'\n'+d.content.blocks[0]?.html.replace(/<[^>]*>/g,''),searchText:d.content.fixedNote.html+' '+d.content.blocks[0]?.html})),hasMore:false});
@@ -76,8 +85,24 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await page.waitForFunction(()=>!!document.querySelector('.notes-fixed-editor'));
     assert.equal(tagCalls,0,'API may not be called before account-local opt-in');
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
-    page.once('dialog',dialog=>dialog.accept());
     await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
+    const botDialog=page.getByRole('dialog',{name:'ChatGPT BOT'});
+    await botDialog.getByText('APIキー未登録',{exact:true}).waitFor();
+    assert.equal(await botDialog.getByRole('button',{name:'自動タグを有効にする'}).isDisabled(),true);
+    const keyInput=botDialog.getByLabel('OpenAI APIキー');
+    assert.equal(await keyInput.getAttribute('type'),'password');
+    await keyInput.fill('sk-fixture-invalid');
+    await botDialog.getByRole('button',{name:'接続テストして保存'}).click();
+    await botDialog.getByRole('alert').waitFor();
+    assert.equal(keyWrites,0);assert.equal(await keyInput.inputValue(),'');
+    await keyInput.fill(fakeKey);
+    await botDialog.getByRole('button',{name:'接続テストして保存'}).click();
+    await botDialog.getByText('APIキー登録済み',{exact:true}).waitFor();
+    assert.equal(keyWrites,1);assert.equal(await keyInput.inputValue(),'');
+    assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes(fakeKey));
+    page.once('dialog',dialog=>dialog.accept());
+    await botDialog.getByRole('button',{name:'自動タグを有効にする'}).click();
+    await botDialog.getByRole('button',{name:'BOT設定を閉じる'}).click();
     await home.locator('.kn-home-open').filter({has:page.getByText('メモ 1',{exact:true})}).click();
     await body.fill('Kellerで硬い粘土の掘削試験を行う');
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
@@ -94,6 +119,13 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     assert.ok(await page.getByLabel('メモのタグ',{exact:true}).getByText('#アイデア',{exact:true}).count());
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
     await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
+    await botDialog.getByText('APIキー登録済み',{exact:true}).waitFor();
+    assert.equal(await keyInput.inputValue(),'');
+    page.once('dialog',dialog=>dialog.accept());
+    await botDialog.getByRole('button',{name:'登録したAPIキーを削除'}).click();
+    await botDialog.getByText('APIキー未登録',{exact:true}).waitFor();
+    assert.equal(await botDialog.getByRole('button',{name:'自動タグを有効にする'}).isDisabled(),true);
+    await botDialog.getByRole('button',{name:'BOT設定を閉じる'}).click();
     await home.getByRole('button',{name:'新しいメモ',exact:true}).click();
     await page.waitForFunction(()=>{const el=document.querySelector('.kn-simple-text-parts .notes-fixed-editor');return !!el&&el.getBoundingClientRect().height>400;});
     await body.fill('新しい漫画のアイデア');

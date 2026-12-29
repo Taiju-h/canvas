@@ -40,6 +40,10 @@ export function useAutoTags(accountId:string,store:ReturnType<typeof useNotes>,a
     retryAt.current=0;const record=latest.current.record,source=record&&buildTagSource(record,plainText);
     if(record&&source&&record.content.note?.aiTagBasis!==source.basis)enqueue(record.id,source.basis);
   }
+  function credentialsChanged(){
+    controller.current?.abort();retryAt.current=0;lastRequest.current=0;setMessage('');
+    if(active.current)setStatus(queue.current.length?'queued':'idle');
+  }
   function refresh(){
     if(!active.current)return;
     const record=latest.current.record,source=record&&buildTagSource(record,plainText);
@@ -102,5 +106,5 @@ export function useAutoTags(accountId:string,store:ReturnType<typeof useNotes>,a
     addEventListener('online',online);addEventListener('kaerunote-session-online',online);
     return()=>{live.current=false;controller.current?.abort();clearInterval(timer);removeEventListener('online',online);removeEventListener('kaerunote-session-online',online);};
   },[accountId]);
-  return{enabled:enabled&&allowed,status:enabled&&allowed?status:'off' as BotStatus,count,message,enable,refresh};
+  return{enabled:enabled&&allowed,status:enabled&&allowed?status:'off' as BotStatus,count,message,enable,refresh,credentialsChanged};
 }

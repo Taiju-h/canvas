@@ -80,3 +80,8 @@
 .kn-simple-text-parts:not(:has(.note-block))>.notes-fixed-layer{flex:1;display:flex;flex-direction:column}
 .kn-simple-text-parts:not(:has(.note-block))>.notes-fixed-layer .notes-fixed-editor{flex:1}
 .kn-home-result-tags{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:500;color:#8a713d}
+/* BOT configuration opens above the home and editor without leaving either. */
+.kn-bot-modal{z-index:110}
+.kn-bot-modal h2{display:flex;align-items:center;gap:8px}
+.kn-bot-modal form{display:grid;gap:8px}
+.kn-bot-modal input[type=password]{width:100%;min-width:0;font-size:16px}
