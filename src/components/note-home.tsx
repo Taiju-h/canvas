@@ -3,23 +3,22 @@ import {useEffect,useState} from 'react';
 import type {NoteIndex} from '@/lib/notes';
 import {matchesSearch,searchExcerpt} from '@/lib/note-organization';
 import {homeSections, reminderTime} from '@/lib/note-home';
-import {allNoteTags,groupColor,matchesFileTag} from '@/lib/auto-tags';
-import {FileGroup,FileTagChips,TagTabs} from './note-file-tags';
+import {allNoteTags,groupColor} from '@/lib/auto-tags';
+import {matchesFileBrowse,type FileBrowseState} from '@/lib/file-browser';
+import FileBrowserTabs from './file-browser-tabs';
+import {FileGroup,FileTagChips} from './note-file-tags';
 import type {useAutoTags} from '@/lib/use-auto-tags';
 import '../note-home.css';
 
-export default function NoteHome({open,onDismiss,rows,ready,busy,error,onOpen,onCreate,onFolders,onSettings,onBotSettings,onBotSearch,onPin,onEditTags,onDismissError,bot}:{open:boolean;onDismiss:()=>void;rows:NoteIndex[];ready:boolean;busy:boolean;error:string;onOpen:(id:string)=>void;onCreate:()=>void;onFolders:()=>void;onSettings:()=>void;onBotSettings:()=>void;onBotSearch:()=>void;onPin:(id:string)=>void;onEditTags:(row:NoteIndex)=>void;onDismissError:()=>void;bot:ReturnType<typeof useAutoTags>}){
+export default function NoteHome({open,onDismiss,rows,ready,busy,error,onOpen,onCreate,onFolders,onSettings,onBotSettings,onBotSearch,onPin,onEditTags,onDismissError,bot,browse,onBrowse,paths,accountId,includeChildren}:{open:boolean;onDismiss:()=>void;rows:NoteIndex[];ready:boolean;busy:boolean;error:string;onOpen:(id:string)=>void;onCreate:()=>void;onFolders:()=>void;onSettings:()=>void;onBotSettings:()=>void;onBotSearch:()=>void;onPin:(id:string)=>void;onEditTags:(row:NoteIndex)=>void;onDismissError:()=>void;bot:ReturnType<typeof useAutoTags>;browse:FileBrowseState;onBrowse:(value:FileBrowseState)=>void;paths:string[];accountId:string;includeChildren:boolean}){
   const [query,setQuery]=useState('');
-  const [tag,setTag]=useState('');
-  const [group,setGroup]=useState('');
   const [remindersOnly,setRemindersOnly]=useState(false);
   const [now,setNow]=useState(Date.now);
-  useEffect(()=>{if(open){setQuery('');setTag('');setGroup('');setRemindersOnly(false);setNow(Date.now());}},[open]);
+  useEffect(()=>{if(open){setQuery('');setRemindersOnly(false);setNow(Date.now());}},[open]);
   useEffect(()=>{const tick=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(tick);},[]);
-  const groups=[...new Set(rows.filter(r=>!r.note?.trashedAt&&r.note?.importState!=='pending').map(r=>r.note?.category?.split('/')[0].trim()||''))].sort((a,b)=>a.localeCompare(b,'ja'));
-  const scoped=rows.filter(row=>!group||'group:'+(row.note?.category?.split('/')[0].trim()||'')===group);
-  const matches=scoped.filter(row=>matchesFileTag(row.note,tag)&&matchesSearch([row.title,row.searchText||row.excerpt||'',row.note?.category||'',...allNoteTags(row.note)].join(' '),query));
+  const matches=rows.filter(row=>(remindersOnly||matchesFileBrowse(row,browse,includeChildren))&&matchesSearch([row.title,row.searchText||row.excerpt||'',row.note?.category||'',...allNoteTags(row.note)].join(' '),query));
   const {pinned,recent,reminders,all}=homeSections(matches);
+  const overdue=rows.some(row=>(reminderTime(row)??Infinity)<=now);
   const renderRow=(row:NoteIndex)=>{
     const due=reminderTime(row);
     return <article className="kn-home-row kn-file-card" key={row.id} style={{borderTopColor:groupColor(row.note?.category||'').accent}}>
@@ -38,17 +37,16 @@ export default function NoteHome({open,onDismiss,rows,ready,busy,error,onOpen,on
     <div className="kn-startup-history">
     <header className="kn-home-header"><h1>履歴</h1><div>
       <button className="kn-bot-button" title="ChatGPT BOT設定" aria-label="ChatGPT BOT" aria-pressed={bot.enabled} onClick={onBotSettings}><Sparkles size={19}/><span>BOT</span>{bot.status==='thinking'&&<i className="kn-bot-thinking"/>}</button>
-      <button title="リマインダー" aria-label="リマインダー" aria-pressed={remindersOnly} onClick={()=>setRemindersOnly(v=>!v)}><Bell size={22}/>{reminders.some(row=>(reminderTime(row)??Infinity)<=now)&&<i className="kn-home-dot"/>}</button>
-      <button title="フォルダ" aria-label="フォルダ" onClick={onFolders}><Folder size={22}/></button>
+      <button title="リマインダー" aria-label="リマインダー" aria-pressed={remindersOnly} onClick={()=>setRemindersOnly(v=>!v)}><Bell size={22}/>{overdue&&<i className="kn-home-dot"/>}</button>
+      <button title="一覧を開く" aria-label="一覧を開く" onClick={onFolders}><Folder size={22}/></button>
       <button title="設定" aria-label="設定" onClick={onSettings}><Settings2 size={19}/></button><button title="閉じる" aria-label="履歴を閉じる" onClick={onDismiss}><X size={19}/></button>
     </div></header>
+    <FileBrowserTabs state={browse} onChange={value=>{setRemindersOnly(false);onBrowse(value);}} paths={paths} rows={rows} scope={accountId+':home'} includeChildren={includeChildren} disabled={busy}/>
     <div className="kn-home-scroll"><div className="kn-home-inner">
       <div className="kn-home-query-row"><label className="kn-home-search"><Search size={20}/><input type="search" aria-label="全メモを検索" placeholder="メモを検索" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="検索を消す" onClick={()=>setQuery('')}><X size={18}/></button>}</label><button className="kn-home-bot-search" onClick={onBotSearch}><Sparkles size={17}/> BOTに聞く</button></div>
-      <div className="kn-home-group-filter"><label><Folder size={15}/><select aria-label="グループで絞り込み" value={group} onChange={e=>{setGroup(e.target.value);setTag('');}}><option value="">すべてのグループ</option>{groups.map(g=><option key={g} value={'group:'+g}>{g||'未分類'}</option>)}</select></label></div>
-      <TagTabs rows={scoped} value={tag} onChange={setTag}/>
       {bot.enabled&&bot.status!=='idle'&&<div className="kn-bot-status" role="status"><Sparkles size={14}/>{bot.status==='thinking'?'BOTがメモのタグを考えています':bot.status==='offline'?'オフライン・タグ付けは接続後':bot.status==='error'?'BOT：'+bot.message:'タグ付け待ち '+bot.count+'件'}</div>}
       {error&&<div className="kn-home-error" role="alert">{error}<button onClick={onDismissError} aria-label="通知を閉じる"><X size={16}/></button></div>}
-      {!ready&&!rows.length?<p role="status">端末のメモを読み込み中…</p>:remindersOnly?<section><h2>リマインダー</h2>{reminders.length?<div className="kn-file-grid">{reminders.map(renderRow)}</div>:<p>設定されたリマインダーはありません。</p>}</section>:(query.trim()||tag||group)?<section><h2>{query.trim()?'検索結果':'絞り込み結果'} ({all.length})</h2>{all.length?<div className="kn-file-grid">{all.map(renderRow)}</div>:<p>該当するメモはありません。</p>}</section>:<>
+      {!ready&&!rows.length?<p role="status">端末のメモを読み込み中…</p>:remindersOnly?<section><h2>リマインダー</h2>{reminders.length?<div className="kn-file-grid">{reminders.map(renderRow)}</div>:<p>設定されたリマインダーはありません。</p>}</section>:(query.trim()||browse.mode!=='all')?<section><h2>{query.trim()?'検索結果':'絞り込み結果'} ({all.length})</h2>{all.length?<div className="kn-file-grid">{all.map(renderRow)}</div>:<p>該当するメモはありません。</p>}</section>:<>
         {!!pinned.length&&<section><h2><Pin size={15}/>ピン留め</h2><div className="kn-file-grid">{pinned.map(renderRow)}</div></section>}
         <section><h2>最近のメモ</h2>{recent.length?<div className="kn-file-grid">{recent.map(renderRow)}</div>:<p>新規作成からメモを書き始められます。</p>}{all.length>pinned.length+recent.length&&<button className="kn-home-older" onClick={onFolders}>すべてのメモを表示</button>}</section>
       </>}

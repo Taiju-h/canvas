@@ -237,14 +237,6 @@
 .notes-app .kn-file-card-actions button:hover{background:#eee8d9}
 .notes-app .kn-file-card.active{outline:2px solid #b38a39;outline-offset:-2px}
 .notes-app .kn-file-card.active .notes-list-item{background:#faf3df!important}
-.kn-home-group-filter{display:flex;margin-top:7px}
-.kn-home-group-filter label{display:flex;align-items:center;gap:4px;min-width:0;color:#496355}
-.kn-home-group-filter select{background:#fff;border:1px solid #b8c6ba;border-radius:6px;padding:4px 6px;font-size:12px;max-width:100%;min-width:0}
-.kn-file-tag-tabs{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;min-width:0;max-width:100%;flex-shrink:0;scrollbar-width:thin;overscroll-behavior-x:contain;padding:5px 8px 7px}
-.kn-home-inner>.kn-file-tag-tabs{padding-left:0;padding-right:0}
-.notes-app .kn-file-tag-tabs button{flex:none;display:inline-flex;min-height:32px;gap:4px;font-size:12px;font-weight:550;border:2px solid transparent;border-radius:7px;padding:4px 8px;background:#eeeae2;color:#605848;white-space:nowrap}
-.notes-app .kn-file-tag-tabs button[aria-pressed=true]{border-color:currentColor;font-weight:700;box-shadow:inset 0 -2px currentColor}
-.kn-file-tag-tabs button small{font-size:10px;opacity:.85}
 .notes-app .notes-list.kn-file-grid{display:grid;gap:7px;grid-template-columns:repeat(auto-fill,minmax(min(100%,154px),1fr));align-content:start;align-items:stretch}
 .notes-list.kn-file-grid>.notes-empty{grid-column:1/-1}
 .notes-app .kn-tag-edit-modal{z-index:120}
@@ -270,3 +262,27 @@
 @media(max-height:450px){.kn-startup-history{max-height:calc(100dvh - 100px)}}
 
 .notes-app .kn-file-card-actions .kn-file-tag-edit{font-size:11px;gap:3px;padding:4px 6px}
+
+/* Browser-like filter tabs. Only the active mode owns an expanded strip. */
+.kn-file-filters{flex:0 0 auto;min-width:0;max-width:100%;overflow:hidden;background:#f5f2ea;border-bottom:1px solid #dcd4c6}
+.kn-startup-history>.kn-file-filters{background:#e7efe6;border-color:#c6d5c7}
+.kn-file-filter-strip{position:relative;display:flex;align-items:stretch;gap:5px;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;padding:5px 7px;flex-shrink:0}
+.kn-file-filter-strip[role=tablist]{gap:2px;padding:4px 6px 0;align-items:flex-end;border-bottom:1px solid #b9c4b4}
+.notes-app .kn-file-filter-strip>button{display:inline-flex;flex:0 0 auto;gap:5px;align-items:center;min-width:0;min-height:32px;white-space:nowrap;border:1px solid transparent;border-radius:6px;background:#fffdf7;color:#514b40;padding:4px 9px;font-size:12px;font-weight:550}
+.notes-app .kn-file-filter-strip>button svg{flex-shrink:0}
+.kn-file-filter-strip>button>small{font-size:10px;opacity:.8}
+.kn-file-filter-strip[role=tablist]>button{min-height:34px;border-radius:8px 8px 0 0;border:1px solid #d2d3c9;border-bottom:0;background:#e3e5da;color:#5c685b;padding:5px 8px}
+.notes-app .kn-file-filter-strip[role=tablist]>button[aria-selected=true]{background:#fffdf7;color:#315b43;font-weight:700;box-shadow:inset 0 3px #c69a42;border-color:#b8c4b4}
+.notes-app .kn-file-filter-strip>button[aria-pressed=true]{border-color:currentColor;box-shadow:inset 0 -2px currentColor;font-weight:700}
+.kn-file-filter-panel{min-width:0;max-width:100%;background:#fffdf7}
+.kn-file-filter-panel[hidden]{display:none!important}
+.kn-file-filter-strip[aria-label="フォルダの階層"]{padding-bottom:0}
+.notes-app .kn-file-filter-strip[aria-label="フォルダの階層"]>button{min-height:26px;background:#f0ece2;padding:3px 7px}
+.kn-file-filter-actions,.kn-file-search-scope{display:flex;gap:4px;padding:0 7px 4px;flex-wrap:wrap;align-items:center}
+.notes-app .kn-file-filter-actions>button,.notes-app .kn-file-search-scope>button{font-size:11px;min-height:28px;padding:3px 7px;border:1px solid #ded7c8;background:#f7f3e9;color:#675b47}
+.notes-app .kn-file-filter-actions>.notes-category-open{display:inline-flex;width:auto;min-width:0;gap:4px;justify-content:flex-start;margin:0}
+.notes-app .kn-file-search-scope>button[aria-pressed=true]{background:#e5d8b6;border-color:#ab8a48}
+.kn-file-search-scope{padding:0}
+.notes-sidebar .kn-file-filter-strip[role=tablist]>button{font-size:11px;padding:4px 6px;gap:3px}
+.notes-sidebar .kn-file-filter-strip[role=tablist]>button svg{display:none}
+@media(max-width:600px){.kn-startup-history .kn-file-filter-strip[role=tablist]>button{font-size:11px;padding:4px 6px;gap:3px}.kn-startup-history .kn-file-filter-strip[role=tablist]>button svg{display:none}}

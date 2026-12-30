@@ -1,16 +1,8 @@
 import {useState} from 'react';
 import {Folder,Tag,Sparkles,X} from 'lucide-react';
 import type {NoteIndex,NoteMeta} from '@/lib/notes';
-import {allNoteTags,fileColor,groupColor,tagKey,fileTagTabs,parseManualTags,type FileTagEdit} from '@/lib/auto-tags';
+import {allNoteTags,fileColor,groupColor,tagKey,parseManualTags,type FileTagEdit} from '@/lib/auto-tags';
 
-export function TagTabs({rows,value,onChange}:{rows:NoteIndex[];value:string;onChange:(key:string)=>void}){
-  const tabs=fileTagTabs(rows),selected=tagKey(value);
-  return <div className="kn-file-tag-tabs" role="group" aria-label="タグで絞り込み">
-    <button aria-pressed={!selected} onClick={()=>onChange('')}>すべて</button>
-    {tabs.map(t=>{const c=fileColor(t.key);return <button key={t.key} aria-pressed={selected===t.key} style={{background:c.background,color:c.foreground,borderColor:selected===t.key?c.foreground:'transparent'}} onClick={()=>onChange(t.label)} title={'#'+t.label+' '+t.count+'件'}>#{t.label}<small>{t.count}</small></button>;})}
-    {!!selected&&!tabs.some(t=>t.key===selected)&&<button aria-pressed onClick={()=>onChange('')}>#{value} ×</button>}
-  </div>;
-}
 export function FileGroup({category}:{category:string}){
   const c=groupColor(category);
   return <span className="kn-file-group" title={category||'未分類'} style={{background:c.background,color:c.foreground}}><Folder size={11}/><span>{category||'未分類'}</span></span>;

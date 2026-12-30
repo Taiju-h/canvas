@@ -43,11 +43,11 @@ async function eventually(check){const deadline=Date.now()+6000;while(!check()){
  await page.getByRole('button',{name:'メモメニュー',exact:true}).click();await page.getByRole('menuitem',{name:'メモを検索',exact:true}).click();
  await page.getByRole('textbox',{name:'メモを検索'}).fill('次回');assert.equal(await page.locator('.notes-list-item').count(),1);await page.getByRole('button',{name:'検索を消す'}).click();
  // Nested folders, cross-category AND search, atomic bulk operations, and trash.
- await page.getByRole('button',{name:'カテゴリ 仕事',exact:true}).click();assert.equal(await page.locator('.notes-list-item').count(),1);
- await page.getByRole('textbox',{name:'メモを検索'}).fill('次回 画面');assert.equal(await page.locator('.notes-list-item').count(),1);assert.match(await page.locator('.notes-list-item').innerText(),/打ち合わせ/);
- await page.getByRole('combobox',{name:'検索範囲'}).selectOption('filtered');assert.equal(await page.locator('.notes-list-item').count(),0);
- await page.getByRole('combobox',{name:'検索範囲'}).selectOption('all');await page.getByRole('button',{name:'検索を消す'}).click();
- await page.getByRole('button',{name:'仕事を折りたたむ',exact:true}).click();assert.equal(await page.getByRole('button',{name:'カテゴリ 仕事 / アイデア',exact:true}).count(),0);await page.getByRole('button',{name:'仕事を展開',exact:true}).click();
+ await page.locator('.notes-sidebar').getByRole('tab',{name:'フォルダ',exact:true}).click();await page.getByRole('group',{name:'フォルダで絞り込み'}).getByTitle('仕事',{exact:true}).click();assert.equal(await page.locator('.notes-list-item').count(),1);
+ await page.getByRole('group',{name:'検索範囲'}).getByRole('button',{name:'全メモ',exact:true}).click();await page.getByRole('textbox',{name:'メモを検索'}).fill('次回 画面');assert.equal(await page.locator('.notes-list-item').count(),1);assert.match(await page.locator('.notes-list-item').innerText(),/打ち合わせ/);
+ await page.getByRole('group',{name:'検索範囲'}).getByRole('button',{name:'選択中の分類',exact:true}).click();assert.equal(await page.locator('.notes-list-item').count(),0);
+ await page.getByRole('group',{name:'検索範囲'}).getByRole('button',{name:'全メモ',exact:true}).click();await page.getByRole('button',{name:'検索を消す'}).click();
+ await page.getByRole('tab',{name:'タグ',exact:true}).click();assert.equal(await page.getByRole('group',{name:'フォルダで絞り込み'}).count(),0);await page.getByRole('tab',{name:'フォルダ',exact:true}).click();assert.equal(await page.getByRole('group',{name:'フォルダの階層'}).getByTitle('仕事',{exact:true}).getAttribute('aria-pressed'),'true');
  await page.getByRole('button',{name:'カテゴリを管理',exact:true}).click();await page.getByRole('textbox',{name:'新しいカテゴリ名'}).fill('会議');await page.getByRole('button',{name:'カテゴリを保存',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.ok(workspace.categories.includes('仕事 / 会議'));
  await page.getByRole('button',{name:'カテゴリを管理',exact:true}).click();await page.getByRole('combobox',{name:'カテゴリの操作'}).selectOption('move');await page.getByRole('combobox',{name:'対象カテゴリ',exact:true}).selectOption('仕事');await page.getByRole('textbox',{name:'新しいカテゴリ名'}).fill('資料');
  rejectBatch=true;await page.getByRole('button',{name:'カテゴリを保存',exact:true}).click();await page.getByRole('alert').filter({hasText:'分類は変更していません'}).waitFor();assert.equal(docs.get('a'.repeat(32)).content.note.category,'仕事 / アイデア');rejectBatch=false;

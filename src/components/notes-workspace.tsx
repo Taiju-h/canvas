@@ -58,8 +58,10 @@ import NoteHome from './note-home';
 import BotSettings from './bot-settings';
 import BotSearchDialog from './bot-search-dialog';
 import {useAutoTags} from '@/lib/use-auto-tags';
-import {allNoteTags,tagKey,matchesFileTag,groupColor} from '@/lib/auto-tags';
-import {TagTabs,FileGroup,FileTagChips,EditFileTags} from './note-file-tags';
+import {allNoteTags,tagKey,groupColor} from '@/lib/auto-tags';
+import {FileGroup,FileTagChips,EditFileTags} from './note-file-tags';
+import FileBrowserTabs from './file-browser-tabs';
+import {readFileBrowse,browseMode,browseFolder,browseTag,browsePath,browseLabel,matchesFileBrowse,remapFileBrowse,type FileBrowseState} from '@/lib/file-browser';
 
 function LegacyImage({docId,imageId,x,y,w,h}:{docId:string;imageId:string;x:number;y:number;w:number;h:number}) {
   const [url,setURL]=useState('');
@@ -309,7 +311,11 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   const [aiResult,setAiResult]=useState('');
   const aiAudioInput=useRef<HTMLInputElement>(null);
   const offlinePreparing=deviceOffline.working,offlineProgress=deviceOffline.progress;
-  const [sidebarMenuOpen,setSidebarMenuOpen]=useState(false);const [sidebarSearchOpen,setSidebarSearchOpen]=useState(false);const [query,setQuery]=useState('');const [category,setCategory]=useState('');const [tag,setTag]=useState('');
+  const [sidebarMenuOpen,setSidebarMenuOpen]=useState(false);const [sidebarSearchOpen,setSidebarSearchOpen]=useState(false);const [query,setQuery]=useState('');const [browse,setBrowse]=useState(()=>readFileBrowse(preference('kn-file-browser-v1:'+accountId,'')));
+  const category=browsePath(browse)||'';
+  useEffect(()=>{if(!sharedAccess)savePreference('kn-file-browser-v1:'+accountId,JSON.stringify(browse));},[browse,accountId,!!sharedAccess]);
+  function setCategory(path:string){setBrowse(old=>browseFolder(old,path||null));}
+
   const [tool,setTool]=useState<'note'|'text'|'pen'|'select'|'vertex'|'magic'|'hand'|'eraser'|'lasso'|'inkMove'|'layerMove'|'preset'|'line'|'rect'|'ellipse'|'sheet'>('note');const [workspaceMode,setWorkspaceMode]=useState<'note'|'canvas'|'layout'|'excel'|'graph'>('note');const [inkColor,setInkColor]=useState('#263443');const [inkWidth,setInkWidth]=useState(3);const [inkOpacity,setInkOpacity]=useState(1);const [brush,setBrush]=useState<InkBrush>('gpen');
   const brushWidths=useRef<Record<InkBrush,number>>({pen:3,pencil:4,gpen:3,marker:18,brush:18,airbrush:48});
   const [shapePreset,setShapePreset]=useState('triangle');const [draftPreset,setDraftPreset]=useState<Item[]>([]);const [layoutWidth,setLayoutWidth]=useState(3);
@@ -1186,7 +1192,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     const items:WorkspaceMenuItem[]=[];
     if(!sharedAccess)items.push(
       {id:'navigation',label:sidebar?'左メニューを隠す':'左メニューを表示',icon:<PanelLeft size={16}/>,onSelect:toggleSidebar},
-      {id:'categories',label:'カテゴリ・Noteを選ぶ',icon:<Folder size={16}/>,disabled:organizing||importing||attaching,onSelect:()=>{if(focusMode){setFocusMode(false);setLayersOpen(focusRestore.current.layersOpen);}setSidebar(true);setTrash(false);setCategoryBrowserOpen(true);}},
+      {id:'categories',label:'カテゴリ・Noteを選ぶ',icon:<Folder size={16}/>,disabled:organizing||importing||attaching,onSelect:()=>{if(focusMode){setFocusMode(false);setLayersOpen(focusRestore.current.layersOpen);}setSidebar(true);setTrash(false);setBrowse(old=>browseMode(old,'folder'));setCategoryBrowserOpen(true);}},
       {id:'new',label:'このカテゴリに新規Note',icon:<Plus size={16}/>,disabled:!editable,onSelect:()=>void createNote()});
     if(menu.range||menu.copyText||objects)items.push(
       {id:'copy',label:objects?.wholeLayer?'レイヤーをコピー':'コピー',icon:<Copy size={16}/>,separatorBefore:true,disabled:!menu.copyText&&!objects,onSelect:()=>void clipboardWorkspace('copy')},
@@ -1430,22 +1436,24 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     download('Canvas-メモ整理.md',texts.join('\n\n<!-- 次のメモ -->\n\n'));download('Canvas-分類.json',JSON.stringify({version:1,notes:entries},null,2),'application/json');
   }catch(err){if(throwErrors)throw err;notes.setError(String(err));}}
   const categories=categoryPaths([...(workspace?.categories||[]),...notes.list.map(n=>n.note?.category||'')]);
-  const tagRows=notes.list.filter(n=>!n.note?.trashedAt&&(!category||(includeChildren?inCategory(n.note?.category||'',category):(n.note?.category||'')===category)));
-  function selectTag(value:string){setTag(value);if(value)setSearchScope('filtered');}
+  function selectBrowse(value:FileBrowseState){
+    setBrowse(value);setTrash(false);setCategoryBrowserOpen(false);
+    if(value.mode!=='all')setSearchScope('filtered');
+  }
   const searching=query.trim().length>0;
   const filtered=notes.list.filter(n=>Boolean(n.note?.trashedAt)===trash &&
-    ((searching&&searchScope==='all')||((!category||(includeChildren?inCategory(n.note?.category||'',category):(n.note?.category||'')===category))&&matchesFileTag(n.note,tag))) &&
+    (trash||searching&&searchScope==='all'||matchesFileBrowse(n,browse,includeChildren)) &&
     matchesSearch(`${n.title} ${n.searchText||''} ${n.note?.category||''} ${allNoteTags(n.note).join(' ')}`,query))
     .sort((a,b)=>Number(!!b.note?.pinned)-Number(!!a.note?.pinned)||b.updated_at-a.updated_at);
-  function navigateCategory(path:string){setCategoryBrowserOpen(true);setCategory(path);setTrash(false);setQuery('');setTag('');}
-  function collapseCategoryBrowser(){setCategoryBrowserOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.notes-category-open')?.focus({preventScroll:true}));}
+  function navigateCategory(path:string){setCategoryBrowserOpen(true);setCategory(path);setTrash(false);setQuery('');setSearchScope('filtered');}
+  function collapseCategoryBrowser(){setCategoryBrowserOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.kn-file-filter-actions .notes-category-open')?.focus({preventScroll:true}));}
   function finishNoteSelection(){setHomeOpen(false);if(workspaceView==='drawing'){setCategoryBrowserOpen(false);setWorkspaceMode('canvas');setTool('pen');}else useNoteLayer();if(sidebarAutoClose)setSidebar(false);requestAnimationFrame(()=>requestAnimationFrame(()=>{const active=document.activeElement;if(workspaceView==='drawing'||active&&active!==document.body&&!active.classList.contains('notes-fixed-editor'))return;document.querySelector<HTMLElement>('.notes-fixed-editor[contenteditable=true]')?.focus();}));}
   async function openNote(id:string){(document.activeElement as HTMLElement)?.blur();if(await notes.open(id)){if(homeOpen){setWorkspaceView('memo');setSidebar(false);setLayersOpen(false);useNoteLayer();setHomeOpen(false);}else finishNoteSelection();}}
   async function returnHome(){try{(document.activeElement as HTMLElement)?.blur();await notes.persistPending();setSettings(false);setCategoryBrowserOpen(false);setWorkspaceMenu(null);setFocusMode(false);setHomeOpen(true);const url=new URL(location.href);url.searchParams.delete('d');history.replaceState(null,'',url);}catch(error){notes.setError(String(error));}}
   function openReminder(){const due=meta.due?new Date(meta.due):null;setReminderDraft(due&&Number.isFinite(due.getTime())?new Date(due.getTime()-due.getTimezoneOffset()*60000).toISOString().slice(0,16):'');setReminderOpen(true);}
-  async function createNote(){try{(document.activeElement as HTMLElement)?.blur();await notes.persistPending();setTrash(false);setQuery('');setTag('');const next=notesNew();if(homeOpen)next.note={category:'',tags:[],autoTitle:true};await notes.create(next);if(homeOpen){setWorkspaceView('memo');setSidebar(false);setLayersOpen(false);useNoteLayer();setHomeOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLElement>('.notes-fixed-editor[contenteditable=true]')?.focus());}else finishNoteSelection();}catch(error){notes.setError(String(error));}}
+  async function createNote(){try{(document.activeElement as HTMLElement)?.blur();await notes.persistPending();setTrash(false);setQuery('');const next=notesNew();await notes.create(next);if(homeOpen){setWorkspaceView('memo');setSidebar(false);setLayersOpen(false);useNoteLayer();setHomeOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLElement>('.notes-fixed-editor[contenteditable=true]')?.focus());}else finishNoteSelection();}catch(error){notes.setError(String(error));}}
   function notesNew(){const next=blankNote();next.note={category,tags:[],autoTitle:true};return next;}
-  const browsingNotes=categoryBrowserOpen&&!trash;
+  const browsingNotes=categoryBrowserOpen&&!trash&&browse.mode==='folder';
   function noteList(){return <div className="notes-list kn-file-grid">{filtered.map(n=><article key={n.id} className={`kn-sidebar-file-card kn-file-card ${n.id===record?.id?'active':''}`} style={{borderTopColor:groupColor(n.note?.category||'').accent}}>
     <button className={`notes-list-item ${n.id===record?.id?'active':''}`} disabled={importing||attaching||notes.busy||organizing} onClick={()=>void openNote(n.id)}>
       <strong>{n.note?.pinned&&<Pin size={13}/>} {n.title||'新しいメモ'}</strong><p>{searching?searchExcerpt(n.searchText||n.excerpt||'',query):n.excerpt||'テキストのないメモ'}</p>
@@ -1458,7 +1466,6 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     <header><div><small>NOTE</small><h2>{category.split(' / ').at(-1)||'すべてのNote'}</h2><span>{filtered.length} 件</span></div>
       <button className="notes-folder-new" aria-label="＋ このカテゴリに新規ノート" disabled={importing||attaching||notes.busy||organizing} onClick={()=>void createNote()}><Plus size={16}/>新規Note</button></header>
     <div className="notes-folder-scope">{categoryScope()}{searching&&searchScope==='all'&&<small>全カテゴリの検索結果</small>}</div>
-    <TagTabs rows={tagRows} value={tag} onChange={selectTag}/>
     {noteList()}
     <footer role="status">分類：{{saved:'保存済み',syncing:'同期中',pending:'端末に保存済み・同期待ち',conflict:'競合あり',complete:'同期完了'}[classificationStatus]}</footer>
   </section>;
@@ -1537,8 +1544,9 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
       await notes.settleSaves();
       const settled=workspaceRef.current;updateWorkspace({...settled,baseNotes:settled.baseNotes?.map(n=>({...n,id:notes.resolveId(n.id)}))});
       if(op.kind!=='create')await notes.applyOfflineCategory(op);
-      navigateCategory(op.kind==='tag'?'':op.target);
-      if(op.kind==='tag')setTag(op.target);
+      setBrowse(old=>{const next=remapFileBrowse(old,op.source,op.target,op.kind,op.remove);return op.kind==='tag'?browseTag(next,op.target):browseFolder(next,op.target||null);});
+      if(op.kind==='tag')setCategoryBrowserOpen(false);
+      setTrash(false);setQuery('');setSearchScope('filtered');
     }finally{setOrganizing(false);organizingRef.current=false;if(networkAvailable())void syncOfflineCategories();}
   }
   async function assignPages(entries:Classification[],strictRevision=false){
@@ -1627,7 +1635,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     onPointerMoveCapture={touchButtons.onPointerMoveCapture} onPointerUpCapture={touchButtons.onPointerUpCapture} onPointerCancelCapture={touchButtons.onPointerCancelCapture} onClickCapture={touchButtons.onClickCapture} onContextMenuCapture={touchButtons.onContextMenuCapture}
     onContextMenu={event=>{if((event.target as HTMLElement).closest(".kn-home")||organizerOpen||referenceView)return;event.preventDefault();openWorkspaceMenu(event.target as Element,event.clientX,event.clientY);}}>
     {workspaceMenu&&<WorkspaceContextMenu point={workspaceMenu} items={workspaceMenuItems()} onClose={()=>setWorkspaceMenu(null)}/>}
-    {!sharedAccess&&<NoteHome open={homeOpen} onDismiss={()=>setHomeOpen(false)} rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onBotSettings={()=>setBotSettingsOpen(true)} onBotSearch={()=>setBotSearchOpen(true)} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onEditTags={setTagEditRow} onDismissError={()=>notes.setError('')} bot={bot}/>}
+    {!sharedAccess&&<NoteHome open={homeOpen} onDismiss={()=>setHomeOpen(false)} rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onBotSettings={()=>setBotSettingsOpen(true)} onBotSearch={()=>setBotSearchOpen(true)} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onEditTags={setTagEditRow} onDismissError={()=>notes.setError('')} bot={bot} browse={browse} onBrowse={selectBrowse} paths={categories} accountId={accountId} includeChildren={includeChildren}/>}
     <header className="notes-header notes-header-compact">
       {!sharedAccess&&<button className="notes-header-icon" aria-label="ホームへ戻る" title="新規作成・履歴を表示" disabled={importing||attaching||organizing||notes.busy} onClick={()=>void returnHome()}><ChevronLeft size={22}/></button>}
       {!sharedAccess&&<button className="notes-header-icon notes-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'} aria-expanded={sidebar} aria-controls="notes-file-navigation" title={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'}>{sidebar?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button>}
@@ -1660,6 +1668,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
               <button role="menuitem" onClick={openSidebarSearch}><Search size={16}/>メモを検索</button>
               <button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);setBotSearchOpen(true);}}><Bot size={16}/>BOT検索</button>
               <button role="menuitem" onClick={()=>showOrganizer(true)}><Folder size={16}/>ページ・フォルダを整理</button>
+              <button role="menuitem" disabled={organizing||importing||attaching} onClick={()=>{setSidebarMenuOpen(false);setCategoryManagerKind('create');setCategoryManager(true);}}><Folder size={16}/>フォルダ・カテゴリ管理</button>
               <button role="menuitem" onClick={()=>showReferences()}><ImagePlus size={16}/>資料：画像・YouTube・リンク</button>
               <button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);(document.activeElement as HTMLElement)?.blur();setRecoveryOpen(true);}}><Database size={16}/>端末のメモをDBへ保存</button>
               {onDeviceLink&&<button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);onDeviceLink();}}><Link size={16}/>端末連携</button>}
@@ -1672,21 +1681,22 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
           <div className="kn-sidebar-search-title"><strong>検索</strong><button onClick={()=>{rememberSearch();setQuery('');setSidebarSearchOpen(false);}} aria-label="検索を閉じる" title="検索を閉じる"><X size={16}/></button></div>
         <label className="notes-search"><Search size={17}/><input ref={searchInput} placeholder="全メモの本文・タグを検索" aria-label="メモを検索" value={query} onChange={e=>setQuery(e.target.value)} onBlur={()=>rememberSearch()} onKeyDown={e=>{if(e.key==='Enter')rememberSearch();}}/>{query&&<button onClick={()=>setQuery('')} aria-label="検索を消す"><X size={14}/></button>}</label>
         {!!recentSearches.length&&<div className="notes-search-history" aria-label="最近の検索">{recentSearches.map(value=><button key={value} title={value} onClick={()=>{setQuery(value);setSearchScope('all');}}>{value}</button>)}</div>}
-        <div className="notes-search-options"><label>検索範囲<select aria-label="検索範囲" value={searchScope} onChange={e=>setSearchScope(e.target.value as 'all'|'filtered')}><option value="all">全カテゴリ横断</option><option value="filtered">選択中のカテゴリ・タグ</option></select></label><small>{trash?'ゴミ箱内を検索':'タイトル・本文・タグ・添付名'} · 空白でAND検索</small></div>
+        <div className="notes-search-options"><div className="kn-file-search-scope" aria-label="検索範囲" role="group"><button aria-pressed={searchScope==='all'} onClick={()=>setSearchScope('all')}>全メモ</button><button aria-pressed={searchScope==='filtered'} onClick={()=>setSearchScope('filtered')}>選択中の分類</button></div><small>{trash?'ゴミ箱内を検索':'タイトル・本文・タグ・添付名'} · 空白でAND検索</small></div>
         </section>}
-        <div className="notes-navigation"><button className={!trash&&!category?'active':''} onClick={()=>{setTrash(false);setCategory('');setTag('');setQuery('');}}>すべてのメモ <small>{notes.list.filter(n=>!n.note?.trashedAt).length}</small></button><button className={trash?'active':''} onClick={()=>{setTrash(true);setQuery('');setCategory('');setTag('');}}><Trash2 size={15}/>ゴミ箱 <small>{notes.list.filter(n=>n.note?.trashedAt).length}</small></button></div>
-        <CategoryTree paths={categories} notes={notes.list} selected={category} expanded={browsingNotes} notePicker={folderNotePicker} onExpand={()=>{setTrash(false);setCategoryBrowserOpen(true);}} onCollapse={collapseCategoryBrowser} onSelect={navigateCategory} disabled={organizing||importing||attaching} onManage={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onCreate={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onDelete={()=>{setCategoryManagerKind('delete');setCategoryManager(true);}}/>
-        {!browsingNotes&&!trash&&<TagTabs rows={tagRows} value={tag} onChange={selectTag}/>}
-        <div className="notes-count" role="status">{searching?(searchScope==='all'?'横断検索':'絞り込み検索'):trash?'ゴミ箱':category||'すべてのメモ'} · {filtered.length} 件</div>
+        <div className="notes-navigation"><button className={!trash&&browse.mode==='all'?'active':''} onClick={()=>{selectBrowse(browseMode(browse,'all'));setQuery('');}}>すべてのメモ <small>{notes.list.filter(n=>!n.note?.trashedAt).length}</small></button><button className={trash?'active':''} onClick={()=>{setTrash(true);setQuery('');setCategoryBrowserOpen(false);}}><Trash2 size={15}/>ゴミ箱 <small>{notes.list.filter(n=>!!n.note?.trashedAt).length}</small></button></div>
+        {!trash&&<FileBrowserTabs state={browse} onChange={selectBrowse} paths={categories} rows={notes.list} scope={accountId+':sidebar'} includeChildren={includeChildren} disabled={organizing||importing||attaching}
+          onCreateFolder={browsingNotes?undefined:()=>{setCategoryManagerKind('create');setCategoryManager(true);}}
+          onManageFolders={browsingNotes?undefined:()=>{setCategoryManagerKind('create');setCategoryManager(true);}}
+          onOpenTree={browsingNotes?undefined:()=>setCategoryBrowserOpen(true)}/>}
+        {browsingNotes&&<CategoryTree paths={categories} notes={notes.list} selected={category} expanded={true} notePicker={folderNotePicker} onCollapse={collapseCategoryBrowser} onSelect={navigateCategory} disabled={organizing||importing||attaching} onManage={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onCreate={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onDelete={()=>{setCategoryManagerKind('delete');setCategoryManager(true);}}/>}
+        <div className="notes-count" role="status">{searching&&searchScope==='all'?'横断検索':trash?'ゴミ箱':browseLabel(browse)} · {filtered.length} 件</div>
         {!browsingNotes&&<div className="notes-inline-folder" role="region" aria-label="左メニューのNote一覧">
-          {category&&<button className="notes-inline-parent" title={category.split(' / ').slice(0,-1).join(' / ')||'全体'} aria-label="親フォルダを開く" onClick={()=>navigateCategory(category.split(' / ').slice(0,-1).join(' / '))}><ChevronLeft size={14}/><Folder size={14}/><span>{category.split(' / ').slice(-2,-1)[0]||'全体'}</span></button>}
           <div className="notes-inline-files"><div className="kn-category-list-heading">
-          <strong>カテゴリ：{category||'すべて'}</strong>
-          {categoryScope()}
+          {browse.mode==='folder'&&categoryScope()}
           {searching&&searchScope==='all'&&<small>横断検索中：カテゴリ・タグの絞り込みは適用されません</small>}
           <small role="status">分類：{{saved:'保存済み',syncing:'同期中',pending:'端末に保存済み・同期待ち',conflict:'競合あり',complete:'同期完了'}[classificationStatus]}</small>
         </div>
-        <button className="kn-category-create" disabled={importing||attaching||notes.busy||organizing} onClick={()=>void createNote()}>＋ このカテゴリに新規ノート</button>
+        <button className="kn-category-create" disabled={importing||attaching||notes.busy||organizing} onClick={()=>void createNote()}>{category?'＋ このカテゴリに新規ノート':'＋ 新規ノート'}</button>
         {noteList()}</div></div>}
       </ResizableNoteSidebar></>}
       <section className="notes-editor"><div className="notes-editor-main">
