@@ -11,6 +11,19 @@ header('Cache-Control: no-store');
 if (!is_string($path)) canvas_json(['error' => '経路が不正です'], 400);
 kn_private_api($path, $method);
 
+// The client can bind note requests to the account whose local data it is
+// editing. Reject a cookie/session change in a different tab before any read
+// or write. Existing clients and explicitly authorized shared links still work.
+if (isset($_SERVER['HTTP_X_KAERU_ACCOUNT']) &&
+    ($path === '/api/notes-index' || $path === '/api/documents' || str_starts_with($path, '/api/documents/'))) {
+    $expected = (string)$_SERVER['HTTP_X_KAERU_ACCOUNT'];
+    $actor = canvas_current_actor();
+    if ($actor === null || !hash_equals($actor, $expected)) {
+        canvas_json(['error' => '接続先の利用者が変わりました。端末のデータを保持しています。オンライン接続を確認してください'], 403);
+    }
+}
+
+
 if ($path === '/api/session') {
     if ($method === 'GET') {
         $member = canvas_current_user();
@@ -204,11 +217,28 @@ try {
         if (!canvas_valid_content($content)) canvas_json(['error' => '作品の形式が不正です'], 400);
         $json = json_encode($content, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($json === false || strlen($json) > 8000000) canvas_json(['error' => '作品が大きすぎます'], 413);
-        $id = bin2hex(random_bytes(16));
+        // An offline-created note carries a random stable ID. If a successful
+        // response was lost, repeating the same create must not duplicate it.
+        $clientId = $body['clientId'] ?? null;
+        if ($clientId !== null && (!is_string($clientId) || !preg_match('/^[a-f0-9]{32}$/D', $clientId))) {
+            canvas_json(['error' => 'メモIDが不正です'], 400);
+        }
+        $id = $clientId ?? bin2hex(random_bytes(16));
         $now = canvas_now();
         $title = canvas_title($body['title'] ?? null);
-        $db->prepare('INSERT INTO canvas_documents (id, owner_id, title, content_json, revision, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
-            ->execute([$id, $actor, $title, $json, $now, $now]);
+        try {
+            $db->prepare('INSERT INTO canvas_documents (id, owner_id, title, content_json, revision, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
+                ->execute([$id, $actor, $title, $json, $now, $now]);
+        } catch (PDOException $error) {
+            if ($clientId === null || (int)($error->errorInfo[1] ?? 0) !== 1062) throw $error;
+            $query = $db->prepare('SELECT title, revision, updated_at, content_json FROM canvas_documents WHERE id = ? AND owner_id = ?');
+            $query->execute([$id, $actor]);
+            $created = $query->fetch();
+            if ($created && $created['title'] === $title && $created['content_json'] === $json) {
+                canvas_json(['id' => $id, 'title' => $title, 'revision' => (int)$created['revision'], 'updated_at' => (int)$created['updated_at'], 'content' => $content]);
+            }
+            canvas_json(['error' => '先に保存されたメモと内容が異なります。端末の内容は保持しています'], 409);
+        }
         canvas_json(['id' => $id, 'title' => $title, 'revision' => 1, 'updated_at' => $now, 'content' => $content], 201);
     }
 

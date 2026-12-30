@@ -19,8 +19,9 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   const shared=!!sharedAccess;
   const synced=useRef(new Map<string,{title:string;content:NoteDoc;revision:number}>());
   const documentApi=(path:string,init:RequestInit={})=>{
-    if(!sharedAccess)return api(path,init);
-    const headers=new Headers(init.headers);headers.set('X-Share-Token',sharedAccess.token);
+    const headers=new Headers(init.headers);
+    if(sharedAccess)headers.set('X-Share-Token',sharedAccess.token);
+    else headers.set('X-Kaeru-Account',accountId);
     return api(path,{...init,headers});
   };
   const [record,setRecord] = useState<NoteRecord | null>(null);
@@ -35,6 +36,7 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   const active = useRef(''); const blocked = useRef(new Set<string>());
   const jobs = useRef(new Map<string,Promise<void>>()); const timers = useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const localJobs = useRef(Promise.resolve()); const openSeq = useRef(0);
+  const pulling=useRef(new Set<string>()); const mounted=useRef(true);
   const lastOpenKey = 'canvas-last-open:'+accountId;
   function rememberOpen(id:string) { try { localStorage.setItem(lastOpenKey,id); } catch {} }
   function show(next: NoteRecord) { records.current.set(next.id,next); if (active.current === next.id) { setRecord(next); setConflict(blocked.current.has(next.id)); }
@@ -46,17 +48,17 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     return localJobs.current;
   }
   function report(message: string, id: string) { if (active.current === id) setStatus(message); }
-  async function refresh(strict=false,signal?:AbortSignal) {
+  async function refresh(strict=false,signal?:AbortSignal,background=false) {
     if(shared)return [...records.current.values()].map(indexOf);
     await localJobs.current;
     const local = (await listLocalDocs()).filter(n=>n.accountId===accountId);
     const merged = new Map<string,NoteIndex>();
-    setList(local.map(n=>indexOf({...n,content:normalizeNote(n.content)})));
+    if(!background)setList(local.map(n=>indexOf({...n,content:normalizeNote(n.content)})));
     if (networkAvailable()) {
       try {
       let offset = 0;
       while (true) {
-        const response = await fetchWithTimeout('/canvas/api.php?path=%2Fapi%2Fnotes-index&offset='+offset, { credentials:'same-origin',cache:'no-store',signal });
+        const response = await fetchWithTimeout('/canvas/api.php?path=%2Fapi%2Fnotes-index&offset='+offset, { credentials:'same-origin',cache:'no-store',signal,headers:{'X-Kaeru-Account':accountId} });
         if (!response.ok) throw new Error('メモ一覧を取得できません');
         const page = await response.json();
         for (const n of page.documents as NoteIndex[]) merged.set(n.id,n);
@@ -71,8 +73,14 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
         restoreBase(n);const loaded={...n,content:normalizeNote(n.content)};records.current.set(n.id,loaded);if(active.current===n.id)setRecord(loaded);
       }
     }
-    for (const n of local) if (!merged.has(n.id) || n.dirty) merged.set(n.id,indexOf({ ...n,content:normalizeNote(n.content) }));
-    for (const n of records.current.values()) if (n.dirty) merged.set(n.id,indexOf(n));
+    // A background index request may finish after a local edit or its upload.
+    // The current in-memory revision must win over an older snapshot of either store.
+    for(const cached of local){
+      if(promoted.current.has(cached.id))continue;
+      const n=records.current.get(cached.id)||{...cached,content:normalizeNote(cached.content)};
+      const row=merged.get(n.id);if(!row||n.dirty||n.revision>row.revision)merged.set(n.id,indexOf(n));
+    }
+    for(const n of records.current.values()){const row=merged.get(n.id);if(n.dirty||!row||n.revision>row.revision)merged.set(n.id,indexOf(n));}
     const result=[...merged.values()].sort((a,b)=>b.updated_at-a.updated_at); setList(result);setIndexReady(true); return result;
   }
   async function prepareOffline(includeFiles:boolean,onProgress?:(progress:{done:number;total:number;files:number;errors:number})=>void,signal?:AbortSignal){
@@ -193,12 +201,13 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
             }
           }
           const response=await documentApi('/api/documents'+(isNew?'':'/'+key), { method:isNew?'POST':'PUT', headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({ title:sent.title,content:sent.content,revision:sent.revision }) });
-          const result=await response.json() as {id:string;revision:number};
+            body:JSON.stringify({ title:sent.title,content:sent.content,revision:sent.revision,...(isNew?{clientId:key.slice(6)}:{}) }) });
+          const result=await response.json() as {id:string;revision:number;updated_at?:number};
           synced.current.set(result.id,{revision:result.revision,content:sent.content,title:sent.title});
           const latest=records.current.get(key)!;
           const next={...latest,id:result.id,revision:result.revision,dirty:latest.content!==sent.content || latest.title!==sent.title || (isNew && [...latest.content.layers.map(l=>l.rasterImageId),...latest.content.items.map(i=>i.imageId)].some(id=>id?.startsWith('local-')))};
           next.dirty=!!next.dirty||!!next.content.attachments?.some(a=>a.pending);
+          if(!next.dirty&&typeof result.updated_at==='number')next.updated_at=result.updated_at;
           const oldKey=key;
           if (isNew) {
             promoted.current.set(oldKey,result.id);records.current.delete(oldKey); setList(old=>old.filter(n=>n.id!==oldKey));
@@ -226,9 +235,9 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
           }
           const saved=records.current.get(key)!;
           if(!saved.dirty&&!shared)await saveLocalRevision({...saved,base:saved.content,dirty:false,owner:true,accountId});
-          report(records.current.get(key)?.dirty?'同期待ち':'保存済み',key);
+          report(records.current.get(key)?.dirty?'同期待ち':'サーバー保存済み',key);
         } catch (err) {
-          if ((err as {status?:number}).status===409&&attempts<2){
+          if ((err as {status?:number}).status===409&&!key.startsWith('local-')&&attempts<2){
             try{
               const base=synced.current.get(key);
               const remote=await(await documentApi('/api/documents/'+key)).json() as NoteRecord;
@@ -326,12 +335,32 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   }
   async function settleSaves(){await Promise.all([...jobs.current.values()]);await persistPending();}
   function hasUnsynced(){return [...records.current.values()].some(n=>n.dirty);}
+  const editingText=()=>!!(document.activeElement as HTMLElement|null)?.closest?.('[contenteditable=true],input,textarea');
+  async function pullCurrent(id=active.current){
+    const local=records.current.get(id);
+    if(!mounted.current||!networkAvailable()||noteSyncPaused()||!id||id.startsWith('local-')||active.current!==id||!local||local.dirty||blocked.current.has(id)||jobs.current.has(id)||pulling.current.has(id)||editingText())return;
+    pulling.current.add(id);
+    try{
+      const remote=await(await documentApi('/api/documents/'+id,{headers:{'If-None-Match':String(local.revision)}})).json() as NoteRecord;
+      const current=records.current.get(id);
+      // Never overwrite a draft, change the active note or move a typing caret.
+      if(!mounted.current||active.current!==id||!current||current.dirty||noteSyncPaused())return;
+      if(remote.revision===current.revision){report('サーバー保存済み',id);return;}
+      if(editingText()||remote.revision<current.revision)return;
+      const updated={...remote,content:normalizeNote(remote.content),accountId,dirty:false};
+      synced.current.set(id,{revision:updated.revision,content:updated.content,title:updated.title});
+      show(updated);await persist(updated);report('サーバー保存済み（最新版）',id);
+    }catch(err){
+      if((err as {status?:number}).status===304&&records.current.get(id)?.revision===local.revision&&!records.current.get(id)?.dirty)report('サーバー保存済み',id);
+      if(shared&&(err as {status?:number}).status===403)setError('共有リンクが無効になった可能性があります。所有者に再共有を依頼してください。');
+    }finally{pulling.current.delete(id);}
+  }
   async function open(id:string) {
     await persistPending();
     if (id === active.current && records.current.get(id)?.dirty) return true;
     const seq=++openSeq.current;setBusy(true);setError('');
     try {
-      const cached=shared?undefined:await getLocalDoc(id); let next=records.current.get(id);
+      const cached=shared?undefined:await getLocalDoc(id); let next=records.current.get(id),fromRemote=false;
       if(cached?.accountId===accountId){restoreBase(cached);if(!next)next={...cached,content:normalizeNote(cached.content)};}
       if (networkAvailable() && !id.startsWith('local-') && !next) {
         try {
@@ -339,7 +368,7 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
           const latest=records.current.get(id);
           if (latest?.dirty) { next=latest; /* Never replace a draft created during this request. */ }
           else {
-            next={...remote,content:normalizeNote(remote.content),accountId,dirty:false};
+            next={...remote,content:normalizeNote(remote.content),accountId,dirty:false};fromRemote=true;
             synced.current.set(id,{revision:remote.revision,content:next.content,title:remote.title});
           }
         } catch(err) { if(!next)throw err;setError('サーバーに接続できないため端末のメモを開きました'); }
@@ -347,7 +376,7 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
       if (!next)throw new Error('この端末にメモがありません');
       if(seq!==openSeq.current)return false;
       active.current=id;show(next);setURL(id);await persist(next);setConflict(blocked.current.has(id));
-      setStatus(blocked.current.has(id)?'他端末と競合':next.dirty?'同期待ち':'保存済み');if(next.dirty)void save(id);return true;
+      setStatus(blocked.current.has(id)?'他端末と競合':next.dirty?'同期待ち':fromRemote?'サーバー保存済み':'端末に保存済み');if(next.dirty)void save(id);else if(!shared)void pullCurrent(id);return true;
     }catch(err){setError(err instanceof Error?err.message:'開けません');return false;}finally{if(seq===openSeq.current)setBusy(false);}
   }
   async function create(content=blankNote(),title='新しいメモ') {
@@ -425,14 +454,14 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     for(const update of changed){
       const cached=records.current.get(update.id)||await getLocalDoc(update.id);
       if(cached&&cached.accountId===accountId&&!cached.dirty){
-        const next:NoteRecord=cached.revision===update.revision-1?{...cached,content:{...cached.content,note:update.note},revision:update.revision,updated_at:update.updated_at,dirty:false}:{...await(await api('/api/documents/'+update.id)).json(),accountId,dirty:false};
+        const next:NoteRecord=cached.revision===update.revision-1?{...cached,content:{...cached.content,note:update.note},revision:update.revision,updated_at:update.updated_at,dirty:false}:{...await(await documentApi('/api/documents/'+update.id)).json(),accountId,dirty:false};
         show(next);await persist(next);
       }
     }
     await refresh();
   }
   useEffect(()=>{
-    let live=true;
+    let live=true,refreshing=false,lastIndexCheck=0;mounted.current=true;
     const url=new URL(location.href),explicit=url.searchParams.get('d')||'';
     const validId=(id:string)=>/^(?:local-)?[a-f0-9]{32}$/i.test(id);
     let remembered='';
@@ -461,7 +490,7 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
       if(sharedAccess){await open(sharedAccess.id);return;}
       // If the saved note is available locally, show it before any list fetch.
       await restoreLast();if(!live)return;
-      const rows=await refresh();if(!live)return;
+      const rows=await refresh();if(!live)return;lastIndexCheck=Date.now();
       await restoreLast(rows);
       if(!live)return;
       if(networkAvailable())for(const row of records.current.values())if(row.dirty)void save(row.id);
@@ -477,30 +506,31 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
       for(const n of records.current.values())if(n.dirty)void save(n.id);
     };
     const before=(e:BeforeUnloadEvent)=>{if([...records.current.values()].some(n=>n.dirty)){e.preventDefault();e.returnValue='';}};
-    const connected=()=>{online();void refresh().then(rows=>restoreLast(rows)).catch(err=>setError(String(err)));};
-    addEventListener('kaerunote-session-online',connected);addEventListener('online',online);addEventListener('beforeunload',before);
-    // Near-live changes are pulled without ever replacing a dirty local draft.
-    // A concurrent write is merged only if the affected objects do not overlap.
-    let refreshing=false;
-    const poll=window.setInterval(async()=>{
-      if(!live||refreshing||!networkAvailable()||noteSyncPaused()||!shared&&!isIdleFor())return;
-      const id=active.current,local=records.current.get(id);
-      if(!id||id.startsWith('local-')||!local||local.dirty||blocked.current.has(id)||jobs.current.has(id))return;
-      if((document.activeElement as HTMLElement|null)?.closest?.('[contenteditable=true]'))return;
+    // Reconnect and normal foreground/idle checks resume pending uploads and
+    // update the index as well as the currently opened document. No request
+    // is required to start editing a cached notebook.
+    const check=async(force=false)=>{
+      if(!live||refreshing||!networkAvailable()||noteSyncPaused()||document.visibilityState==='hidden'||(!force&&!shared&&!isIdleFor()))return;
       refreshing=true;
       try{
-        const remote=await(await documentApi('/api/documents/'+id)).json() as NoteRecord;
-        const current=records.current.get(id);
-        if(!live||active.current!==id||!current||current.dirty||remote.revision<=current.revision)return;
-        const updated={...remote,content:normalizeNote(remote.content),accountId,dirty:false};
-        synced.current.set(id,{revision:updated.revision,content:updated.content,title:updated.title});
-        show(updated);await persist(updated);report('最新の変更を反映しました',id);
-      }catch(err){
-        if(shared&&(err as {status?:number}).status===403)setError('共有リンクが無効になった可能性があります。所有者に再共有を依頼してください。');
-      }
-      finally{refreshing=false;}
-    },shared?2500:30000);
-    return()=>{live=false;clearInterval(poll);for(const timer of timers.current.values())clearTimeout(timer);timers.current.clear();removeEventListener('kaerunote-session-online',connected);removeEventListener('online',online);removeEventListener('beforeunload',before);};
+        if(!shared){
+          // Retry transient failures even when Wi-Fi never emitted an online
+          // event (e.g. PHP/DB temporarily down). Skip blocked conflicts.
+          for(const n of records.current.values())if(n.dirty&&!blocked.current.has(n.id)&&!jobs.current.has(n.id))void save(n.id);
+          if(force||Date.now()-lastIndexCheck>=30000){
+            lastIndexCheck=Date.now();
+            try{const rows=await refresh(true,undefined,true);await restoreLast(rows);}catch{/* Keep the last usable list. */}
+          }
+        }
+        if(live)await pullCurrent();
+      }finally{refreshing=false;}
+    };
+    const connected=()=>{online();void check(true);};
+    const onNetwork=()=>{online();void check(true);};
+    const visible=()=>{if(document.visibilityState==='visible')void check(true);};
+    addEventListener('kaerunote-session-online',connected);addEventListener('online',onNetwork);addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);addEventListener('beforeunload',before);
+    const poll=window.setInterval(()=>void check(),shared?2500:5000);
+    return()=>{live=false;mounted.current=false;clearInterval(poll);for(const timer of timers.current.values())clearTimeout(timer);timers.current.clear();removeEventListener('kaerunote-session-online',connected);removeEventListener('online',onNetwork);removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);removeEventListener('beforeunload',before);};
   },[]);
   async function reconcileClassification(entries:{id:string;category:string;tags:string[]}[]){
     await persistPending();
