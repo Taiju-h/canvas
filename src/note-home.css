@@ -171,13 +171,21 @@
 
 /* Startup is a pair of floating panes over the normal editing screen. */
 .notes-app{position:relative}
-.notes-app .kn-startup-picker{position:absolute;z-index:40;left:50%;top:clamp(158px,19vh,175px);transform:translate(-50%,5px);width:min(730px,calc(100% - 24px));height:auto;display:grid;grid-template-columns:124px minmax(0,1fr);gap:10px;align-items:start;background:transparent;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s ease,transform .18s ease,visibility 0s linear .18s}
+.notes-app .kn-startup-picker{position:absolute;z-index:40;left:50%;top:clamp(158px,19vh,175px);transform:translate(-50%,5px);width:min(730px,calc(100% - 24px));height:auto;display:grid;grid-template-columns:124px minmax(0,1fr);gap:16px;align-items:start;background:transparent;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s ease,transform .18s ease,visibility 0s linear .18s}
 .notes-app .kn-startup-picker.is-open{opacity:1;visibility:visible;pointer-events:none;transform:translate(-50%,0);transition-delay:0s}
 .kn-startup-picker.is-open>.kn-startup-create,.kn-startup-picker.is-open>.kn-startup-history{pointer-events:auto}
-.kn-startup-create,.kn-startup-history{border:1px solid #e0d8c9;background:#fffefa;border-radius:12px;box-shadow:0 9px 30px #3b32232b;min-width:0;overflow:hidden}
-.notes-app .kn-startup-create .kn-home-fab{position:static;width:100%;height:112px;min-height:0;border-radius:10px;margin:0;display:flex;flex-direction:column;justify-content:center;gap:9px;box-shadow:none;background:#f5efdf;color:#745b32}
+.kn-startup-create,.kn-startup-history{border:1px solid #9eafa0;background:#e8efe7;border-radius:16px;box-shadow:0 20px 46px #203c3a42,0 4px 12px #203c3a26;min-width:0;overflow:hidden}
+.kn-startup-create{border-color:#315d50;background:#315d50;box-shadow:0 16px 34px #173e3b56,0 4px 10px #203c3a25}
+.notes-app .kn-startup-history .kn-home-header{background:#355d50;color:#fff;border-bottom:1px solid #294b40;padding:7px 10px}
+.notes-app .kn-startup-history .kn-home-header button{color:#fff;background:transparent}
+.notes-app .kn-startup-history .kn-home-header button:hover,.notes-app .kn-startup-history .kn-home-header button[aria-pressed=true]{background:#ffffff25;color:#fff}
+.kn-startup-picker .kn-home-scroll{background:#e8efe7}
+.kn-startup-picker .kn-home-inner h2{color:#496355}
+.kn-startup-picker .kn-home-row{border-bottom-color:#dfe8de}
+.kn-startup-picker .kn-home-search{border-color:#a8b9a9}
+.notes-app .kn-startup-create .kn-home-fab{position:static;width:100%;height:112px;min-height:0;border-radius:15px;margin:0;display:flex;flex-direction:column;justify-content:center;gap:9px;box-shadow:none;background:linear-gradient(145deg,#477c68,#315d50);color:#fff}
 .kn-startup-create .kn-home-fab strong{font-size:13px}
-.notes-app .kn-startup-create .kn-home-fab:hover{background:#eee4ca}
+.notes-app .kn-startup-create .kn-home-fab:hover{background:#3e715e}
 .kn-startup-history{display:flex;flex-direction:column;max-height:min(510px,70dvh)}
 .kn-startup-picker .kn-home-header{height:auto;min-height:44px;padding:4px 8px;gap:5px;flex-wrap:wrap}
 .kn-startup-picker .kn-home-header h1{font-size:15px;letter-spacing:0}
@@ -198,10 +206,10 @@
 .kn-empty-editor{height:100%;min-height:150px;display:flex;align-items:center;justify-content:center;background:#fff}
 .notes-app .kn-empty-new{border:1px solid #ded4c1;border-radius:8px;color:#82683c;padding:10px 16px;background:#faf7ef}
 @media(max-width:600px){
-  .notes-app .kn-startup-picker{grid-template-columns:80px minmax(0,1fr);gap:6px;width:calc(100% - 16px);top:158px}
+  .notes-app .kn-startup-picker{grid-template-columns:80px minmax(0,1fr);gap:9px;width:calc(100% - 16px);top:158px}
   .notes-app .kn-startup-create .kn-home-fab{height:88px}
   .kn-startup-create .kn-home-fab strong{font-size:11px}
-  .kn-startup-picker .kn-home-header{padding:3px 5px}
+  .notes-app .kn-startup-history .kn-home-header{padding:4px 6px}
   .kn-startup-picker .kn-home-header button{min-width:25px;padding:3px}
   .kn-startup-picker .kn-home-header .kn-bot-button span{display:none}
   .kn-startup-picker .kn-home-query-row .kn-home-search{flex-basis:100%}

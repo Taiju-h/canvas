@@ -433,13 +433,36 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   }
   useEffect(()=>{
     let live=true;
+    const url=new URL(location.href),explicit=url.searchParams.get('d')||'';
+    const validId=(id:string)=>/^(?:local-)?[a-f0-9]{32}$/i.test(id);
+    let remembered='';
+    if(!sharedAccess&&!validId(explicit)&&url.searchParams.get('view')!=='organize'){
+      try{remembered=localStorage.getItem(lastOpenKey)||'';}catch{}
+    }
+    const requested=validId(explicit)?explicit:validId(remembered)?remembered:'';
+    const initialSequence=openSeq.current;
+    const mayRestore=()=>live&&!active.current&&openSeq.current===initialSequence;
+    // Direct links take precedence. Plain launches restore the last opened
+    // note for this account behind the chooser, without creating a new note.
+    const restoreLast=async(rows?:NoteIndex[])=>{
+      if(!requested||!mayRestore())return;
+      const cached=await getLocalDoc(requested);
+      if(!mayRestore())return;
+      const own=cached?.accountId===accountId;
+      const eligible=(meta:NoteMeta|undefined)=>!meta?.trashedAt&&meta?.importState!=='pending';
+      const canOpen=validId(explicit)
+        ?own||!!rows
+        :own
+          ?eligible((cached!.content as NoteDoc).note)
+          :!!rows?.some(row=>row.id===requested&&eligible(row.note))&&networkAvailable();
+      if(canOpen)await open(requested);
+    };
     void (async()=>{
       if(sharedAccess){await open(sharedAccess.id);return;}
-      // A plain launch shows the chooser. A direct document URL (including a
-      // reload after a Web update) explicitly requests that document.
-      const requested=new URL(location.href).searchParams.get('d')||'';
-      await refresh();if(!live)return;
-      if(/^(?:local-)?[a-f0-9]{32}$/i.test(requested)&&!active.current)await open(requested);
+      // If the saved note is available locally, show it before any list fetch.
+      await restoreLast();if(!live)return;
+      const rows=await refresh();if(!live)return;
+      await restoreLast(rows);
       if(!live)return;
       if(networkAvailable())for(const row of records.current.values())if(row.dirty)void save(row.id);
     })().catch(err=>setError(String(err)));
@@ -454,7 +477,7 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
       for(const n of records.current.values())if(n.dirty)void save(n.id);
     };
     const before=(e:BeforeUnloadEvent)=>{if([...records.current.values()].some(n=>n.dirty)){e.preventDefault();e.returnValue='';}};
-    const connected=()=>{online();void refresh().catch(err=>setError(String(err)));};
+    const connected=()=>{online();void refresh().then(rows=>restoreLast(rows)).catch(err=>setError(String(err)));};
     addEventListener('kaerunote-session-online',connected);addEventListener('online',online);addEventListener('beforeunload',before);
     // Near-live changes are pulled without ever replacing a dirty local draft.
     // A concurrent write is merged only if the affected objects do not overlap.

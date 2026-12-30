@@ -1,5 +1,21 @@
 let starting:Promise<boolean>|undefined;
 export function ensureOfflineShell(refresh=false):Promise<boolean>{
+  // The Android shell already serves a complete versioned local UI. A second
+  // browser Service Worker in the same WebView can resurrect old cached HTML.
+  // Retire just this app's worker registrations, never IndexedDB/cookies/data.
+  const native=(window as Window&{CanvasApp?:{getAppVersion?:()=>string}}).CanvasApp;
+  if(typeof native?.getAppVersion==='function'){
+    document.documentElement.dataset.offlineReady='true';
+    if(!starting){starting=Promise.resolve(true);void (async()=>{
+      if('serviceWorker' in navigator){
+        for(const registration of await navigator.serviceWorker.getRegistrations()){
+          const scope=new URL(registration.scope);
+          if(scope.origin===location.origin&&['/','/canvas/'].includes(scope.pathname))await registration.unregister();
+        }
+      }
+    })().catch(()=>{});}
+    return starting;
+  }
   if(!('serviceWorker' in navigator))return Promise.resolve(!!(window as Window&{CanvasApp?:unknown}).CanvasApp);
   if(refresh)starting=undefined;
   if(!starting)starting=(async()=>{

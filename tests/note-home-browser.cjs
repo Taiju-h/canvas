@@ -74,6 +74,8 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     assert.equal(await page.getByLabel('固定ノート本文',{exact:true}).count(),0,'startup must not create an empty memo');
     const createBox=await home.locator('.kn-startup-create').boundingBox(),historyBox=await home.locator('.kn-startup-history').boundingBox();
     assert.ok(createBox.x+createBox.width<=historyBox.x+1,'new and history panes are side by side');
+    const floatStyles=await page.evaluate(()=>{const style=selector=>getComputedStyle(document.querySelector(selector));return {newColor:style('.kn-startup-create .kn-home-fab').color,newBg:style('.kn-startup-create .kn-home-fab').backgroundImage,historyBg:style('.kn-startup-history').backgroundColor,headerBg:style('.kn-startup-history .kn-home-header').backgroundColor,editorBg:style('.kn-empty-editor').backgroundColor,shadow:style('.kn-startup-history').boxShadow};});
+    assert.notEqual(floatStyles.historyBg,floatStyles.editorBg);assert.notEqual(floatStyles.headerBg,floatStyles.historyBg);assert.notEqual(floatStyles.shadow,'none');assert.notEqual(floatStyles.newBg,'none');
     await page.mouse.click(3,810);
     await home.waitFor({state:'hidden'});
     assert.equal(await page.locator('.kn-empty-new').isVisible(),true);
@@ -147,6 +149,10 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await page.waitForFunction(()=>!!document.querySelector('.kn-home-row'));
     const before=sessionRequests;
     await page.reload();await home.waitFor();
+    await body.waitFor();assert.match(await body.innerText(),/本文 1/,'the last note must already be open behind the startup picker');
+    await page.locator('.kn-simple-text-parts .note-content').waitFor();assert.match(await page.locator('.kn-simple-text-parts .note-content').innerText(),/配置を変えずに修正/);
+    await page.screenshot({path:'/tmp/kaeru-floating-startup-phone.png'});
+    await page.setViewportSize({width:1280,height:800});await page.screenshot({path:'/tmp/kaeru-floating-startup-tablet.png'});await page.setViewportSize({width:390,height:844});
     await home.locator('.kn-home-open').filter({hasText:'メモ 1'}).first().waitFor();
     assert.equal(sessionRequests,before,'cached start must not await a session request');
     await home.locator('.kn-home-open').filter({hasText:'メモ 1'}).first().click();
@@ -201,6 +207,8 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await botDialog.getByRole('button',{name:'自動タグを有効にする'}).click();
     await botDialog.getByRole('button',{name:'BOT設定を閉じる'}).click();
     await home.locator('.kn-home-open').filter({has:page.getByText('メモ 1',{exact:true})}).click();
+    await home.waitFor({state:'hidden'});
+    await page.locator('.notes-fixed-editor[contenteditable=true]').waitFor();
     await body.fill('Kellerで硬い粘土の掘削試験を行う');
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
     assert.equal(tagCalls,0,'do not send a request immediately after typing');
