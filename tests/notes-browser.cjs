@@ -40,6 +40,7 @@ async function eventually(check){const deadline=Date.now()+6000;while(!check()){
  await page.getByRole('button',{name:'メモ一覧を閉じる',exact:true}).first().click();assert.equal(await page.locator('.notes-sidebar').count(),0);
  await page.reload();await text.waitFor();assert.equal(await page.locator('.notes-sidebar').count(),0);
  await page.getByRole('button',{name:'メモ一覧を開く',exact:true}).click();
+ await page.getByRole('button',{name:'メモメニュー',exact:true}).click();await page.getByRole('menuitem',{name:'メモを検索',exact:true}).click();
  await page.getByRole('textbox',{name:'メモを検索'}).fill('次回');assert.equal(await page.locator('.notes-list-item').count(),1);await page.getByRole('button',{name:'検索を消す'}).click();
  // Nested folders, cross-category AND search, atomic bulk operations, and trash.
  await page.getByRole('button',{name:'カテゴリ 仕事',exact:true}).click();assert.equal(await page.locator('.notes-list-item').count(),1);

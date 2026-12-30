@@ -70,7 +70,7 @@ const {chromium}=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES?process.
   await page.getByRole('button',{name:'原本画像.pngの原本を保存',exact:true}).click();
   const savedOriginal=await downloadEvent;assert.equal(savedOriginal.suggestedFilename(),'原本画像.png');assert.deepEqual(fs.readFileSync(await savedOriginal.path()),png);
   assert.equal(page.url(),sourceURL);assert.equal(context.pages().length,1,'attachment downloads keep the editor and do not open a popup');assert.match(await page.locator('.notes-attachments').innerText(),/バイト/);assert.doesNotMatch(await page.locator('.notes-attachments').innerText(),/0\.0MB/);
-  const openOrganizer=async()=>{const closed=await page.locator('.notes-organizer').count()===0;if(closed)await page.getByRole('button',{name:'ページ・フォルダを整理',exact:true}).click();await page.getByRole('heading',{name:'ページ・フォルダ整理',exact:true}).waitFor();};
+  const openOrganizer=async()=>{const closed=await page.locator('.notes-organizer').count()===0;if(closed){await page.getByRole('button',{name:'メモメニュー',exact:true}).click();await page.getByRole('menuitem',{name:'ページ・フォルダを整理',exact:true}).click();}await page.getByRole('heading',{name:'ページ・フォルダ整理',exact:true}).waitFor();};
   const organizer=page.locator('.notes-organizer'),table=page.locator('.notes-organizer-table');
   const selected=(title)=>table.getByRole('checkbox',{name:title+'を選択',exact:true});
   const pending=async()=>page.evaluate(account=>JSON.parse(localStorage.getItem('kaerunote-workspace-offline-v2:'+account)||'{}').pending?.length||0,account);

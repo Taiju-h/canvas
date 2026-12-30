@@ -109,3 +109,63 @@
 .kn-bot-search-controls small{font-size:11px;color:#807565;display:block;margin-top:7px}
 .kn-bot-clear{color:#847357!important;font-size:12px!important;margin-bottom:5px}
 @media(max-width:600px){.kn-bot-search-modal{padding:8px}.kn-bot-search-modal>section{height:min(760px,94dvh);max-height:94dvh;padding:12px}.notes-app .kn-home-bot-search{font-size:12px;padding:0 9px}}
+
+/* Compact editor chrome: keep the page available for writing and drawing. */
+.notes-app .notes-sidebar-head{min-height:44px;padding:5px 10px!important;gap:6px}
+.notes-sidebar-head>strong{font-size:13px;color:#625640}
+.notes-app .notes-sidebar-more{position:static}
+.notes-app .notes-sidebar-menu{right:8px;top:100%;width:min(226px,calc(100% - 16px));max-height:calc(100dvh - 112px);overflow:auto}
+.notes-app .notes-sidebar-menu button{justify-content:flex-start;white-space:normal}
+.notes-app .notes-sidebar-menu button svg{flex-shrink:0}
+.kn-sidebar-search-panel{padding:0 0 4px;min-width:0}
+.kn-sidebar-search-title{display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:12px;color:#75664e}
+.kn-sidebar-search-title button{min-height:30px}
+@media(min-width:901px){.notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-header-compact button[aria-label="全メモを横断検索"]{display:inline-flex}}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .kn-simple-modes{padding:2px 5px;gap:3px}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .kn-simple-modes button{min-height:32px;padding:3px 6px;font-size:12px}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-editor-main .notes-basic-ribbon>.notes-toolbar{
+  display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 4px;
+  min-height:0;max-height:none;overflow:hidden;padding:3px 5px;
+}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon>.notes-toolbar>.notes-tool-group{
+  min-width:0;max-width:100%;flex-wrap:nowrap;gap:2px;padding:0 3px 0 0;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;white-space:nowrap;align-items:center;justify-content:flex-start;
+}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon>.notes-toolbar>.notes-tool-group>*{flex:none}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon .notes-tool-group button{min-height:32px;padding:3px 5px;font-size:12px}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon>.notes-toolbar>.notes-note-insert{grid-column:1/-1;margin-right:76px;border-right:0}
+.notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon>.kn-details-toggle{bottom:3px;right:5px;min-height:32px;padding:3px 7px}
+.notes-app .notes-editor-dock{width:144px;min-width:0}
+.notes-app .notes-editor-dock .notes-dock-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;padding:4px}
+.notes-app .notes-editor-dock .notes-dock-actions>button{min-width:0;min-height:30px;white-space:normal;font-size:11px;padding:3px;gap:2px;justify-content:center}
+.notes-app .notes-editor-dock .notes-dock-actions>button:nth-child(n+3){white-space:nowrap;font-size:10px;gap:2px;border-top:1px solid #e5dccb;border-radius:0}
+.notes-app .notes-editor-dock .notes-dock-actions>button:nth-child(n+3) svg{width:13px;height:13px}
+.notes-app .notes-editor-dock .notes-layer-title{padding:5px 6px}
+.notes-app .notes-editor-dock .notes-layer-title small,.notes-app .notes-editor-dock .notes-layer-parent-label>small{display:none}
+.notes-app .notes-editor-dock .notes-layer-parent-label{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:3px;padding:4px}
+.notes-app .notes-editor-dock .notes-layer-parent-label>strong{font-size:12px}
+.notes-app .notes-editor-dock .notes-layer-parent-label>strong:not(:has(+select)){flex-basis:100%}
+.notes-app .notes-editor-dock .notes-layer-parent-label>.notes-layer-group-name{min-width:0;max-width:calc(100% - 22px);flex:1 0 calc(100% - 22px);font-size:12px}
+.notes-app .notes-editor-dock .notes-layer-order{margin-left:auto}
+.notes-app .notes-editor-dock .notes-layer-order button,.notes-app .notes-editor-dock .notes-layer-add{min-height:28px!important}
+.notes-app .notes-editor-dock .notes-layer-list,.notes-app .notes-editor-dock .notes-layer-children{padding:3px;min-width:0}
+.notes-app .notes-editor-dock .notes-layer-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:2px;min-width:0;align-items:center}
+.notes-app .notes-editor-dock .notes-layer-row>button{min-width:0;padding:2px;min-height:30px}
+.notes-app .notes-editor-dock .notes-layer-row>button:first-child{grid-column:1;grid-row:1}
+.notes-app .notes-editor-dock .notes-layer-row>.kn-layer-properties-link{grid-column:2/-1;grid-row:1;overflow-wrap:anywhere}
+.notes-app .notes-editor-dock .notes-layer-row>button:nth-child(n+3){grid-row:2}
+.notes-app .notes-editor-dock .notes-layer-child-row{display:grid;grid-template-columns:26px 26px minmax(0,1fr);gap:2px}
+.notes-app .notes-editor-dock .notes-layer-child-row>.notes-layer-child{grid-column:1/-1}
+.notes-app .notes-editor-dock .notes-layer-child-row>.notes-layer-child small{display:none}
+.notes-app .notes-editor-dock .notes-layer-child-row>button:not(:first-child){min-width:0;font-size:11px;padding:1px;white-space:normal}
+.notes-app .notes-editor-dock .notes-layer-child{min-width:0;gap:2px}
+.notes-app .notes-editor-dock .notes-layer-child small{max-width:48px}
+.notes-app .notes-editor-dock .notes-layer-chart-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+.notes-app .notes-editor-dock .notes-layer-chart-row>button:first-child{grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:2px}
+.notes-app .notes-editor-dock .notes-layer-empty-button{white-space:normal;overflow-wrap:anywhere;padding:3px}
+.notes-app .notes-editor-dock .notes-layer-panel .excel-special{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+.notes-app .notes-editor-dock .notes-layer-panel .excel-special .excel-open{grid-column:1/-1;flex-direction:column;align-items:flex-start;gap:2px}
+.notes-app .notes-editor-dock .notes-layer-panel .excel-special .excel-open em{max-width:100%}
+.notes-app .notes-editor-dock .kn-related-panel{min-width:0;overflow-wrap:anywhere;padding:5px}
+.notes-app .notes-editor-dock .kn-related-panel button{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){.notes-app .notes-editor-dock{width:min(160px,82vw)}}

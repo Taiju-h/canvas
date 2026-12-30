@@ -6,7 +6,7 @@ import NoteLinkDialog from './note-link-dialog';
 import NoteCRMDialog from './note-crm-dialog';
 import {applyNoteLink,type NoteLinkTarget} from '@/lib/note-links';
 import {crmLinks,type CRMLink} from '@/lib/crm-links';
-import {Link,Building2} from 'lucide-react';
+import {Link,Building2,Bot} from 'lucide-react';
 import {referenceMarkup,type ReferenceEntry} from '@/lib/reference-library';
 import {networkAvailable,fetchWithTimeout} from '@/lib/network';
 import {planCategorySync,type Classification} from '@/lib/category-sync';
@@ -295,7 +295,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   const [aiResult,setAiResult]=useState('');
   const aiAudioInput=useRef<HTMLInputElement>(null);
   const offlinePreparing=deviceOffline.working,offlineProgress=deviceOffline.progress;
-  const [sidebarMenuOpen,setSidebarMenuOpen]=useState(false);const [query,setQuery]=useState('');const [category,setCategory]=useState('');const [tag,setTag]=useState('');
+  const [sidebarMenuOpen,setSidebarMenuOpen]=useState(false);const [sidebarSearchOpen,setSidebarSearchOpen]=useState(false);const [query,setQuery]=useState('');const [category,setCategory]=useState('');const [tag,setTag]=useState('');
   const [tool,setTool]=useState<'note'|'text'|'pen'|'select'|'vertex'|'magic'|'hand'|'eraser'|'lasso'|'inkMove'|'layerMove'|'preset'|'line'|'rect'|'ellipse'|'sheet'>('note');const [workspaceMode,setWorkspaceMode]=useState<'note'|'canvas'|'layout'|'excel'|'graph'>('note');const [inkColor,setInkColor]=useState('#263443');const [inkWidth,setInkWidth]=useState(3);const [inkOpacity,setInkOpacity]=useState(1);const [brush,setBrush]=useState<InkBrush>('gpen');
   const brushWidths=useRef<Record<InkBrush,number>>({pen:3,pencil:4,gpen:3,marker:18,brush:18,airbrush:48});
   const [shapePreset,setShapePreset]=useState('triangle');const [draftPreset,setDraftPreset]=useState<Item[]>([]);const [layoutWidth,setLayoutWidth]=useState(3);
@@ -1581,7 +1581,8 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     scaleRef.current=next;setScale(next);requestAnimationFrame(()=>el.scrollTo(Math.max(0,left*next-24),Math.max(0,top*next-24)));
   }
   useEffect(()=>{const el=scroll.current;if(!el)return;const wheel=(e:WheelEvent)=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const r=el.getBoundingClientRect();zoomTo(scaleRef.current*Math.exp(-e.deltaY*.005),{x:e.clientX-r.left,y:e.clientY-r.top});};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);},[]);
-  useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='f'){e.preventDefault();if(homeOpen){document.querySelector<HTMLInputElement>('.kn-home-search input')?.focus();return;}setSidebar(true);setSearchScope('all');requestAnimationFrame(()=>searchInput.current?.focus());}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);},[homeOpen]);
+  function openSidebarSearch(){setSidebar(true);setSidebarMenuOpen(false);setSidebarSearchOpen(true);setSearchScope('all');requestAnimationFrame(()=>searchInput.current?.focus());}
+  useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='f'){e.preventDefault();if(homeOpen){document.querySelector<HTMLInputElement>('.kn-home-search input')?.focus();return;}openSidebarSearch();}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);},[homeOpen]);
   let width=1800,height=1400;
   for(const b of doc?.blocks||[]){width=Math.max(width,b.x+b.w+160);height=Math.max(height,b.y+(sizes[b.id]||b.h)+300);}
   for(const i of doc?.items||[]){width=Math.max(width,i.x+Math.abs(i.w)+160);height=Math.max(height,i.y+Math.abs(i.h)+300);}
@@ -1617,7 +1618,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         <button className="notes-header-icon" title={screenFullscreen?'全画面を解除':'全画面にする'} aria-label={screenFullscreen?'全画面を解除':'全画面にする'} aria-pressed={screenFullscreen} onClick={()=>void setScreenFullscreen(!screenFullscreen).catch(error=>notes.setError(error instanceof Error?error.message:'全画面表示を変更できません'))}>{screenFullscreen?<Minimize2 size={18}/>:<Maximize2 size={18}/>}</button>
         {sharedAccess?<span className="notes-shared-indicator" title="このリンクの作品だけが表示されています">共有作品を編集中</span>:
           <>
-            <button className="notes-header-icon" onClick={()=>{setSidebar(true);setSearchScope('all');requestAnimationFrame(()=>searchInput.current?.focus());}} aria-label="全メモを横断検索" title="メモを検索"><Search size={18}/></button>
+            <button className="notes-header-icon" onClick={()=>{openSidebarSearch();}} aria-label="全メモを横断検索" title="メモを検索"><Search size={18}/></button>
             <button className="kn-reference-open" onClick={()=>showReferences()} aria-label="画像・YouTube・メモの資料を開く" title="画像・YouTube・リンク・メモ"><ImagePlus size={17}/><span>資料</span></button>
             <button className={'kn-offline-indicator'+(deviceOffline.ready?' is-ready':'')} onClick={()=>showReferences('downloads')} aria-label="端末への保存状況を開く" title={deviceOffline.message}><FileDown size={15}/><span>{deviceOffline.working?'端末に保存中':deviceOffline.ready?'端末保存済み':deviceOffline.online?'端末保存':'オフライン'}</span></button>
             {privateSession?<button className="notes-header-share" onClick={()=>setDevicesOpen(true)} aria-label="自分の端末を管理" title="個人専用・登録した端末"><Settings2 size={16}/><span>自分の端末</span></button>:<button className="notes-header-share" disabled={!record||record.id.startsWith('local-')||notes.conflict} onClick={()=>setShareOpen(true)} aria-label="作品を共有" title="リンクを発行して共同編集"><Share2 size={16}/><span>共有</span></button>}
@@ -1630,22 +1631,27 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     </header>
     <div className="notes-layout">
       {!sharedAccess&&sidebar&&<><div className="notes-sidebar-backdrop" aria-hidden="true"/><ResizableNoteSidebar>
-        <div className="notes-sidebar-head"><small>MY WORKSPACE</small><div className="notes-sidebar-head-actions">
+        <div className="notes-sidebar-head"><strong>メモ</strong><div className="notes-sidebar-head-actions">
           <button className="notes-new" onClick={()=>void createNote()} disabled={importing||attaching||notes.busy||organizing} aria-label="新しいメモ"><Plus size={22}/></button>
           <div className="notes-sidebar-more">
             <button className="notes-sidebar-menu-toggle" aria-label="メモメニュー" aria-expanded={sidebarMenuOpen} onClick={()=>setSidebarMenuOpen(open=>!open)} title="メニュー"><MoreHorizontal size={20}/></button>
             {sidebarMenuOpen&&<div className="notes-sidebar-menu" role="menu">
+              <button role="menuitem" onClick={openSidebarSearch}><Search size={16}/>メモを検索</button>
+              <button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);setBotSearchOpen(true);}}><Bot size={16}/>BOT検索</button>
+              <button role="menuitem" onClick={()=>showOrganizer(true)}><Folder size={16}/>ページ・フォルダを整理</button>
+              <button role="menuitem" onClick={()=>showReferences()}><ImagePlus size={16}/>資料：画像・YouTube・リンク</button>
+              <button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);(document.activeElement as HTMLElement)?.blur();setRecoveryOpen(true);}}><Database size={16}/>端末のメモをDBへ保存</button>
               <button role="menuitem" disabled={organizing||importing||attaching} onClick={()=>{setSidebarMenuOpen(false);setImportOpen(true);}}><Upload size={16}/>Joplinから取り込む</button>
               <button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);setSettings(true);}}><Settings2 size={16}/>メモの整理・設定</button>
             </div>}
           </div>
         </div></div>
-        <button className="notes-organize-open" onClick={()=>showOrganizer(true)}><Folder size={17}/>ページ・フォルダを整理</button>
-        <button className="notes-organize-open" onClick={()=>{(document.activeElement as HTMLElement)?.blur();setRecoveryOpen(true);}}><Database size={17}/>端末のメモをDBへ保存</button>
-        <button className="kn-reference-sidebar-open" onClick={()=>showReferences()}><ImagePlus size={18}/>資料：画像・YouTube・リンク</button>
+        {(sidebarSearchOpen||!!query)&&<section className="kn-sidebar-search-panel" aria-label="メモ検索">
+          <div className="kn-sidebar-search-title"><strong>検索</strong><button onClick={()=>{rememberSearch();setQuery('');setSidebarSearchOpen(false);}} aria-label="検索を閉じる" title="検索を閉じる"><X size={16}/></button></div>
         <label className="notes-search"><Search size={17}/><input ref={searchInput} placeholder="全メモの本文・タグを検索" aria-label="メモを検索" value={query} onChange={e=>setQuery(e.target.value)} onBlur={()=>rememberSearch()} onKeyDown={e=>{if(e.key==='Enter')rememberSearch();}}/>{query&&<button onClick={()=>setQuery('')} aria-label="検索を消す"><X size={14}/></button>}</label>
         {!!recentSearches.length&&<div className="notes-search-history" aria-label="最近の検索">{recentSearches.map(value=><button key={value} title={value} onClick={()=>{setQuery(value);setSearchScope('all');}}>{value}</button>)}</div>}
         <div className="notes-search-options"><label>検索範囲<select aria-label="検索範囲" value={searchScope} onChange={e=>setSearchScope(e.target.value as 'all'|'filtered')}><option value="all">全カテゴリ横断</option><option value="filtered">選択中のカテゴリ・タグ</option></select></label><small>{trash?'ゴミ箱内を検索':'タイトル・本文・タグ・添付名'} · 空白でAND検索</small></div>
+        </section>}
         <div className="notes-navigation"><button className={!trash&&!category?'active':''} onClick={()=>{setTrash(false);setCategory('');setTag('');setQuery('');}}>すべてのメモ <small>{notes.list.filter(n=>!n.note?.trashedAt).length}</small></button><button className={trash?'active':''} onClick={()=>{setTrash(true);setQuery('');setCategory('');setTag('');}}><Trash2 size={15}/>ゴミ箱 <small>{notes.list.filter(n=>n.note?.trashedAt).length}</small></button></div>
         <CategoryTree paths={categories} notes={notes.list} selected={category} expanded={browsingNotes} notePicker={folderNotePicker} onExpand={()=>{setTrash(false);setCategoryBrowserOpen(true);}} onCollapse={collapseCategoryBrowser} onSelect={navigateCategory} disabled={organizing||importing||attaching} onManage={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onCreate={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onDelete={()=>{setCategoryManagerKind('delete');setCategoryManager(true);}}/>
         <div className="notes-filters"><label><Tag size={15}/><select aria-label="タグで絞り込み" value={tag} onChange={e=>{setTag(e.target.value);setQuery('');}}><option value="">すべてのタグ</option>{tags.map(t=><option key={t}>{t}</option>)}</select></label></div>

@@ -75,6 +75,49 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await search.fill('');await home.locator('.kn-home-open').filter({has:page.getByText('メモ 1',{exact:true})}).click();
     const body=page.getByLabel('固定ノート本文',{exact:true});
     await body.waitFor();assert.match(await body.innerText(),/本文 1/);
+    // Landscape tablet: the left navigation and right dock must leave room for the page.
+    await page.setViewportSize({width:1280,height:800});
+    await page.getByRole('button',{name:'メモ一覧を開く',exact:true}).click();
+    const menuButton=page.getByRole('button',{name:'メモメニュー',exact:true});
+    const sidebar=page.locator('.notes-sidebar');
+    assert.equal(await sidebar.locator('.notes-search').count(),0);
+    assert.equal(await sidebar.locator('.notes-organize-open,.kn-reference-sidebar-open').count(),0);
+    await menuButton.click();
+    const menu=page.getByRole('menu');
+    for(const name of ['メモを検索','BOT検索','ページ・フォルダを整理','資料：画像・YouTube・リンク','端末のメモをDBへ保存','Joplinから取り込む','メモの整理・設定'])await menu.getByRole('menuitem',{name,exact:true}).waitFor();
+    await menu.getByRole('menuitem',{name:'メモを検索',exact:true}).click();
+    const sidebarSearch=sidebar.getByRole('textbox',{name:'メモを検索',exact:true});
+    await sidebarSearch.fill('自由配置の文章 2');
+    await sidebar.locator('.notes-list-item').filter({hasText:'メモ 2'}).first().waitFor();
+    await sidebar.getByRole('button',{name:'検索を閉じる',exact:true}).click();
+    assert.equal(await sidebar.locator('.notes-search').count(),0);
+    await page.getByRole('button',{name:'全メモを横断検索',exact:true}).click();
+    await sidebarSearch.waitFor();
+    await sidebar.getByRole('button',{name:'検索を閉じる',exact:true}).click();
+    await page.locator('.kn-simple-modes').getByRole('button',{name:'レイヤー一覧を開閉',exact:true}).click();
+    const dock=page.locator('.notes-editor-dock');await dock.waitFor();
+    const metrics=await page.evaluate(()=>{
+      const d=document.querySelector('.notes-editor-dock'),panel=d.querySelector('.notes-layer-panel'),r=d.getBoundingClientRect();
+      const ribbon=document.querySelector('.notes-basic-ribbon'),toolbar=ribbon.querySelector('.notes-toolbar'),groups=[...toolbar.querySelectorAll(':scope>.notes-tool-group')];
+      return {dockWidth:r.width,dockScrollWidth:panel.scrollWidth,dockClientWidth:panel.clientWidth,
+        ribbonHeight:ribbon.getBoundingClientRect().height,modeHeight:document.querySelector('.kn-simple-modes').getBoundingClientRect().height,
+        groupRows:groups.map(g=>g.getBoundingClientRect().top),editorWidth:document.querySelector('.notes-editor-main').getBoundingClientRect().width,
+        overflowing:[...d.querySelectorAll('button,select')].filter(e=>{const b=e.getBoundingClientRect();return b.width&& (b.left<r.left-1||b.right>r.right+1)}).map(e=>e.textContent)};
+    });
+    console.log('Compact tablet metrics:',metrics);
+    assert.ok(metrics.dockWidth>=136&&metrics.dockWidth<=150);
+    assert.ok(metrics.dockScrollWidth<=metrics.dockClientWidth+2,JSON.stringify(metrics));
+    assert.deepEqual(metrics.overflowing,[]);
+    assert.equal(metrics.groupRows[0],metrics.groupRows[1]);assert.ok(metrics.groupRows[2]>metrics.groupRows[1]);
+    assert.ok(metrics.ribbonHeight+metrics.modeHeight<=125,JSON.stringify(metrics));
+    assert.ok(metrics.editorWidth>800,JSON.stringify(metrics));
+    await page.getByRole('button',{name:'ノートの詳細',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'ノートの詳細',exact:true}).getAttribute('aria-expanded'),'true');
+    await page.getByRole('button',{name:'ノートの詳細',exact:true}).click();
+    await page.screenshot({path:'/tmp/kaeru-compact-tablet.png'});
+    await page.locator('.kn-simple-modes').getByRole('button',{name:'レイヤー一覧を開閉',exact:true}).click();
+    await page.getByRole('button',{name:'メモ一覧を閉じる',exact:true}).click();
+    await page.setViewportSize({width:390,height:844});
     const text=page.locator('.kn-simple-text-parts .note-content');await text.fill('配置を変えずに修正');
     await page.getByRole('button',{name:'自由レイアウト',exact:true}).click();
     const block=page.locator('[data-note-block="block-1"]');
