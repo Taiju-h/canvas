@@ -1,5 +1,5 @@
 import {fetchWithTimeout} from './network';
-import {cachedSession,nativePrivateRequired,type Session} from './offline-session';
+import {privateAccessKnown,type Session} from './offline-session';
 
 export type KeyStatus={configured:boolean;personal:boolean;server:boolean};
 type Action={action:'save';key:string}|{action:'delete'}|{action:'test'};
@@ -23,7 +23,7 @@ export async function authorizedSession(accountId:string,signal?:AbortSignal):Pr
   if(!navigator.onLine)throw new Error('BOTを利用するにはインターネット接続が必要です');
   const response=await fetchWithTimeout(endpoint('/api/session'),{credentials:'same-origin',cache:'no-store',signal},8000);
   const session=await readJSON(response) as Session;
-  const requiresPrivate=nativePrivateRequired()||cachedSession()?.privateAccess===true;
+  const requiresPrivate=privateAccessKnown();
   if(requiresPrivate&&(!session.privateAccess||session.deviceAuthorized!==true)||session.privateAccess&&session.deviceAuthorized!==true){
     window.dispatchEvent(new Event('kaerunote-device-denied'));
     throw new Error('端末の登録状態を確認してください');

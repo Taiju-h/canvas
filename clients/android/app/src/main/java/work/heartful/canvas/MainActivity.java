@@ -448,7 +448,7 @@ public final class MainActivity extends ComponentActivity {
         @JavascriptInterface public boolean isFullscreen() { return fullscreenEnabled; }
         @JavascriptInterface public String getAppVersion() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public int getAppVersionCode() { return BuildConfig.VERSION_CODE; }
-        @JavascriptInterface public boolean requiresDeviceRegistration() { return true; }
+        @JavascriptInterface public boolean requiresDeviceRegistration() { return false; }
         @JavascriptInterface public void persistDeviceRegistration() { CookieManager.getInstance().flush(); }
         @JavascriptInterface public void setFullscreen(boolean enabled) { runOnUiThread(() -> setFullscreenEnabled(enabled)); }
 

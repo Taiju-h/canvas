@@ -5,7 +5,7 @@ import NotesWorkspace from "@/components/notes-workspace";
 import type { SharedAccess } from "@/lib/use-notes";
 import "./styles.css";
 import "./visitor.css";
-import {readSession,cacheSession,cachedSession,localSession,requiresPrivateGate,type Session} from "@/lib/offline-session";
+import {readSession,cacheSession,cachedSession,localSession,deviceOnlySession,repairLegacySetupGate,requiresPrivateGate,type Session} from "@/lib/offline-session";
 import PrivateDeviceGate from '@/components/private-device-gate';
 import {setLocalMode,fetchWithTimeout} from "@/lib/network";
 import {ensureOfflineShell} from "@/lib/offline-shell";
@@ -25,16 +25,24 @@ function App() {
   const shared=sharedLink();
   const [session,setSession]=useState<Session|null>(null),[fatal,setFatal]=useState(''),[connecting,setConnecting]=useState(false);
   const [denied,setDenied]=useState<Session|null>(null);const accepted=useRef<Session|null>(null),checking=useRef(false),generation=useRef(0),hadLocal=useRef(false);
-  const accept=async(next:Session)=>{
+  const accept=async(next:Session,showRegistration=false)=>{
     const turn=++generation.current;
     if(requiresPrivateGate(next)){
-      // Hide immediately; retain the editor until its local save succeeds.
-      // Registration/revocation never deletes IndexedDB or unsynced work.
-      setDenied(next);setLocalMode(true);window.CanvasCsrf='';
-      if(accepted.current?.authenticated){try{await prepareWebUpdate();}catch{return;}}
+      // Private authentication controls synchronization, not the ability to
+      // write new local notes. Never unlock a revoked owner's cached documents.
+      const previous=accepted.current;
+      setLocalMode(true);window.CanvasCsrf='';
+      if(showRegistration||shared||previous?.privateAccess)setDenied(next);
+      if(previous?.authenticated&&!previous.deviceOnly){try{await prepareWebUpdate();}catch{setDenied(next);return;}}
+      if(turn!==generation.current)return;
+      if(shared){accepted.current=next;setSession(next);setDenied(next);return;}
+      const local=deviceOnlySession();
+      accepted.current=local;setSession(local);
+      setDenied(showRegistration||previous?.privateAccess?next:null);setFatal('');
+      return;
     }else if(accepted.current&&accepted.current.accountId!==next.accountId){await prepareWebUpdate();}
     if(turn!==generation.current)return;
-    accepted.current=next;setLocalMode(!!next.localOnly||requiresPrivateGate(next));window.CanvasCsrf=next.csrfToken||'';setSession(next);setDenied(null);setFatal('');
+    accepted.current=next;setLocalMode(!!next.localOnly);window.CanvasCsrf=next.localOnly?'':next.csrfToken||'';setSession(next);setDenied(null);setFatal('');
   };
   // Restore a previously registered visitor using its existing token, never
   // create a replacement server account when a saved token has expired.
@@ -46,7 +54,7 @@ function App() {
     const response=await fetchWithTimeout('/canvas/api.php?path=%2Fapi%2Fvisitor',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':next.csrfToken||''},body:JSON.stringify({visitorToken:token,restoreOnly:true})},4000);
     const restored=await response.json() as Session;
     if(!response.ok||!restored.authenticated||!restored.accountId)throw new Error('以前の利用者への接続を確認できません。端末のメモは保持します');
-    if(accepted.current?.authenticated&&accepted.current.accountId!==restored.accountId)throw new Error('利用者が異なるため接続を中止しました');
+    if(accepted.current?.authenticated&&!accepted.current.deviceOnly&&accepted.current.accountId!==restored.accountId)throw new Error('利用者が異なるため接続を中止しました');
     cacheSession(restored);return restored;
   }
   const reconnect=async(automatic=false)=>{if(checking.current)return;checking.current=true;setConnecting(true);try{
@@ -55,11 +63,11 @@ function App() {
     if(automatic&&accepted.current?.authenticated&&next.authenticated&&next.accountId!==accepted.current.accountId){
       cacheSession(accepted.current);throw new Error('利用者が異なるため接続を中止しました。端末のメモは保持します');
     }
-    await accept(next);
+    await accept(next,!automatic);
   }catch(error){setFatal(error instanceof Error?error.message:'接続できません。端末内の編集は続けられます');}finally{checking.current=false;setConnecting(false);}};
   useEffect(()=>{
-    const cached=cachedSession();
-    if(!shared&&cached?.authenticated){void accept(localSession());return;}
+    repairLegacySetupGate();const cached=cachedSession();
+    if(!shared&&(cached?.authenticated||cached?.privateAccess)){void accept(localSession());return;}
     if(!shared&&!navigator.onLine){void accept(localSession());return;}
     void resolveRemote().then(next=>accept(!shared&&!next.authenticated&&!requiresPrivateGate(next)?localSession():next)).catch(error=>{
       if(shared){setFatal(error instanceof Error?error.message:'接続できません');return;}
@@ -81,7 +89,7 @@ function App() {
     const recheck=()=>{if(navigator.onLine)void reconnect(true);};
     const deviceDenied=()=>{
       const next:Session={authenticated:false,privateAccess:true,deviceAuthorized:false};
-      cacheSession(next);void accept(next);void reconnect();
+      cacheSession(next);void accept(next);
     };
     const visible=()=>{if(document.visibilityState==='visible')recheck();};
     addEventListener('focus',recheck);addEventListener('online',recheck);addEventListener('kaerunote-device-denied',deviceDenied);document.addEventListener('visibilitychange',visible);
@@ -95,7 +103,7 @@ function App() {
   if(!gate&&shared&&!session?.privateAccess)return <NotesWorkspace key={'shared:'+shared.id} accountId={'shared:'+shared.id} sharedAccess={shared}/>;
   if(!gate&&!session?.authenticated)return <main className="hybrid-loading">接続を確認しています…</main>;
   return <>
-    {gate&&<PrivateDeviceGate session={{...gate,error:fatal||gate.error}} onReady={next=>void accept(next)} onRetry={()=>void reconnect()} busy={connecting}/>}
+    {gate&&<PrivateDeviceGate session={{...gate,error:fatal||gate.error}} onReady={next=>void accept(next)} onRetry={()=>void reconnect()} onLocal={shared||!session?.deviceOnly?undefined:()=>{setDenied(null);setFatal('');}} busy={connecting}/>}
     <div className="kn-authorized-shell" hidden={!!gate} inert={!!gate}>
       <div className="kn-local-shell">{session?.localOnly&&<div className="kn-local-status" role="status"><span>{session.deviceOnly?'この端末に保存しています':'端末のノートを編集中・接続後に同期'}{fatal?'：'+fatal:''}</span><button onClick={()=>void reconnect()} disabled={connecting}>{connecting?'接続確認中…':'オンライン接続'}</button></div>}{workspace}</div>
     </div>

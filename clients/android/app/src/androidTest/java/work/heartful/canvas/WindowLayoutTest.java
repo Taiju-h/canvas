@@ -81,7 +81,7 @@ public final class WindowLayoutTest {
         });
         await(scenario, activity -> "resume-fixture".equals(((WebView) root(activity).getChildAt(0)).getTitle()), "Window fixture must load");
     }
-    @Test public void privateShellRequiresEnrollmentAndExcludesCredentialBackup() {
+    @Test public void privateShellDefersEnrollmentToServerAndExcludesCredentialBackup() {
         int flags = ApplicationProvider.getApplicationContext().getApplicationInfo().flags;
         assertEquals("Device credentials must not enter Android auto backup", 0, flags & android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -89,7 +89,7 @@ public final class WindowLayoutTest {
             AtomicReference<String> bridge = new AtomicReference<>("");
             scenario.onActivity(activity -> ((WebView) root(activity).getChildAt(0)).evaluateJavascript(
                 "CanvasApp.persistDeviceRegistration(); String(CanvasApp.requiresDeviceRegistration()) + ':' + CanvasApp.getAppVersionCode()", bridge::set));
-            await(scenario, activity -> "\"true:13\"".equals(bridge.get()), "The real Android bridge must require private enrollment");
+            await(scenario, activity -> ("\"false:" + BuildConfig.VERSION_CODE + "\"").equals(bridge.get()), "The Android bridge must leave private enrollment to the server");
         }
     }
     @Test public void upgradingBypassesLegacyWorkerHtmlAndRetainsLocalData() {
@@ -218,3 +218,4 @@ public final class WindowLayoutTest {
         }
     }
 }
+
