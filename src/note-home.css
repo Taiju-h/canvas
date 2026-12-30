@@ -134,7 +134,7 @@
 .notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon .notes-tool-group button{min-height:32px;padding:3px 5px;font-size:12px}
 .notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon>.notes-toolbar>.notes-note-insert{grid-column:1/-1;margin-right:76px;border-right:0}
 .notes-app.kn-simple-edit[data-workspace-mode="note"] .notes-basic-ribbon>.kn-details-toggle{bottom:3px;right:5px;min-height:32px;padding:3px 7px}
-.notes-app .notes-editor-dock{width:144px;min-width:0}
+.notes-app .notes-editor-dock{width:202px;min-width:0}
 .notes-app .notes-editor-dock .notes-dock-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;padding:4px}
 .notes-app .notes-editor-dock .notes-dock-actions>button{min-width:0;min-height:30px;white-space:normal;font-size:11px;padding:3px;gap:2px;justify-content:center}
 .notes-app .notes-editor-dock .notes-dock-actions>button:nth-child(n+3){white-space:nowrap;font-size:10px;gap:2px;border-top:1px solid #e5dccb;border-radius:0}
@@ -167,7 +167,7 @@
 .notes-app .notes-editor-dock .notes-layer-panel .excel-special .excel-open em{max-width:100%}
 .notes-app .notes-editor-dock .kn-related-panel{min-width:0;overflow-wrap:anywhere;padding:5px}
 .notes-app .notes-editor-dock .kn-related-panel button{white-space:normal;overflow-wrap:anywhere}
-@media(max-width:900px){.notes-app .notes-editor-dock{width:min(160px,82vw)}}
+@media(max-width:900px){.notes-app .notes-editor-dock{width:min(224px,82vw)}}
 
 /* Startup is a pair of floating panes over the normal editing screen. */
 .notes-app{position:relative}
