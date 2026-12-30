@@ -9,7 +9,7 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     return {id,title:'メモ '+i,revision:1,updated_at:1000+i,content:{version:1,grid:'none',snap:false,items:[],layers:[{id:'ink',name:'描画',visible:true,locked:false,studioKind:'canvas'},{id:'layout',name:'レイアウト',visible:true,locked:false,studioKind:'layout'}],blocks:[{id:'block-'+i,layerId:'layout',x:150,y:220,w:350,h:140,html:'<p>自由配置の文章 '+i+'</p>'}],fixedNote:{html:'<p>本文 '+i+'</p>',visible:true,locked:false},note:{category:'漫画',tags:['アイデア'],pinned:i===1},attachments:[]}};
   };
   const docs=new Map(Array.from({length:56},(_,i)=>{const d=makeRecord(i+1);return[d.id,d];}));
-  let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null,personalKey=false,keyWrites=0,keyTests=0,testFails=true,sessionToken="fixture",remoteAccount=accountId;
+  let sessionRequests=0,writes=0,tagCalls=0,lastTagRequest=null,personalKey=false,keyWrites=0,keyTests=0,testFails=true,sessionToken="fixture",remoteAccount=accountId,anonymousSession=false;
   const fakeKey="sk-fixture-"+"x".repeat(30);
   const older=docs.get((2).toString(16).padStart(32,'0'));
   older.content.fixedNote.html='<p>本文 2 Kellerの地盤改良試験を実施した。</p>';
@@ -23,7 +23,7 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
     if(url.pathname==='/canvas/api.php'){
       const api=url.searchParams.get('path');
-      if(api==='/api/session'){sessionRequests++;return json({authenticated:true,accountId:remoteAccount,csrfToken:sessionToken});}
+      if(api==='/api/session'){sessionRequests++;return json(anonymousSession?{authenticated:false,csrfToken:sessionToken}:{authenticated:true,accountId:remoteAccount,csrfToken:sessionToken});}
       if(api==='/api/ai')return json({configured:personalKey,personal:personalKey,server:false});
       if(api==='/api/ai/credentials'){
         const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());
@@ -68,6 +68,18 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await home.locator('.kn-home-row').last().waitFor();
     assert.equal(await home.locator('.kn-home-row').count(),51);
     assert.equal(await home.locator('.kn-home-pin.is-pinned').count(),1);
+    assert.equal(await page.locator('.notes-header-compact').isVisible(),true,'normal editor stays visible behind the startup windows');
+    assert.equal(await page.locator('.kn-simple-modes').isVisible(),true);
+    assert.equal(await page.locator('#visitor-nickname').count(),0);
+    assert.equal(await page.getByLabel('固定ノート本文',{exact:true}).count(),0,'startup must not create an empty memo');
+    const createBox=await home.locator('.kn-startup-create').boundingBox(),historyBox=await home.locator('.kn-startup-history').boundingBox();
+    assert.ok(createBox.x+createBox.width<=historyBox.x+1,'new and history panes are side by side');
+    await page.mouse.click(3,810);
+    await home.waitFor({state:'hidden'});
+    assert.equal(await page.locator('.kn-empty-new').isVisible(),true);
+    await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
+    await home.waitFor();
+
     const search=home.getByRole('searchbox');await search.fill('自由配置の文章 2');
     await home.locator('.kn-home-open').filter({hasText:'メモ 2'}).first().waitFor();
     await search.fill('本文 3');
@@ -217,7 +229,7 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await page.waitForFunction(()=>document.querySelectorAll('.kn-bot-turn').length===2);
     assert.equal(searches,2);
     await searchDialog.locator('.kn-bot-source').last().click();
-    await body.waitFor();assert.match(await body.innerText(),/Kellerの地盤改良試験/);
+    await page.waitForFunction(()=>document.querySelector('.notes-fixed-editor')?.textContent?.includes('Kellerの地盤改良試験'));assert.match(await body.innerText(),/Kellerの地盤改良試験/);
     await page.getByRole('button',{name:'ホームへ戻る',exact:true}).click();
     await home.getByRole('button',{name:'ChatGPT BOT',exact:true}).click();
     await botDialog.getByText('APIキー登録済み',{exact:true}).waitFor();
@@ -231,6 +243,25 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     await page.waitForFunction(()=>{const el=document.querySelector('.kn-simple-text-parts .notes-fixed-editor');return !!el&&el.getBoundingClientRect().height>400;});
     await body.fill('新しい漫画のアイデア');
     assert.equal(await page.getByRole('textbox',{name:'メモのタイトル'}).inputValue(),'新しい漫画のアイデア');
+    // A first-time public/local launch must never ask the user to choose a name.
+    anonymousSession=true;
+    const fresh=await browser.newContext({viewport:{width:1280,height:800},hasTouch:true,isMobile:true});
+    try{
+      const first=await fresh.newPage();await first.goto(url);
+      const chooser=first.getByLabel('メモのホーム',{exact:true});await chooser.waitFor();
+      assert.equal(await first.locator('#visitor-nickname').count(),0);
+      assert.equal(await first.locator('.notes-header-compact').isVisible(),true);
+      assert.match(await first.locator('.kn-local-status').innerText(),/この端末に保存/);
+      await first.screenshot({path:'/tmp/kaeru-startup-fresh.png'});
+      await chooser.getByRole('button',{name:'新しいメモ',exact:true}).click();
+      await chooser.waitFor({state:'hidden'});
+      await first.getByLabel('固定ノート本文',{exact:true}).fill('初回は名前なし');
+      await first.getByRole('button',{name:'保存',exact:true}).click();
+      await first.waitForFunction(()=>document.querySelector('.notes-save-status')?.textContent?.includes('端末に保存'));
+      await first.reload();
+      await first.getByLabel('固定ノート本文',{exact:true}).waitFor();
+      assert.match(await first.getByLabel('固定ノート本文',{exact:true}).innerText(),/初回は名前なし/);
+    }finally{await fresh.close();anonymousSession=false;}
     assert.deepEqual(errors,[]);
     console.log('PASS: note home, text-only coordinates, reminder, cached start, idle BOT opt-in, semantic search, manual tags and AI tag removal',writes);
   }finally{await ctx.close();await browser.close();server.close();}

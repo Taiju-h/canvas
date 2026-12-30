@@ -435,9 +435,12 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     let live=true;
     void (async()=>{
       if(sharedAccess){await open(sharedAccess.id);return;}
-      // Home displays the cached index first. No implicit blank note or last-document
-      // network request: a document is opened only by an explicit selection.
+      // A plain launch shows the chooser. A direct document URL (including a
+      // reload after a Web update) explicitly requests that document.
+      const requested=new URL(location.href).searchParams.get('d')||'';
       await refresh();if(!live)return;
+      if(/^(?:local-)?[a-f0-9]{32}$/i.test(requested)&&!active.current)await open(requested);
+      if(!live)return;
       if(networkAvailable())for(const row of records.current.values())if(row.dirty)void save(row.id);
     })().catch(err=>setError(String(err)));
     const online=()=>{

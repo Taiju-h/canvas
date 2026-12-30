@@ -7,6 +7,8 @@ public final class WebVersionsTest {
         if (WebVersions.sameCommit("", "") || WebVersions.sameCommit(null, "f95ded9")) throw new AssertionError("invalid commit");
         if (WebVersions.canInstall(0, 300, 200) || WebVersions.canInstall(100, 300, 200)) throw new AssertionError("downgrade");
         if (!WebVersions.canInstall(300, 100, 300) || !WebVersions.canInstall(400, 300, 200)) throw new AssertionError("current/newer bundle");
+        if (WebVersions.preferDownloaded(0, 300) || WebVersions.preferDownloaded(299, 300) || WebVersions.preferDownloaded(300, 300)) throw new AssertionError("stale or same downloaded UI");
+        if (!WebVersions.preferDownloaded(301, 300) || !WebVersions.preferDownloaded(300, 0)) throw new AssertionError("preserve newer downloaded UI");
         System.out.println("Web version tests passed");
     }
 }

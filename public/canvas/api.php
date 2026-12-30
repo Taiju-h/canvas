@@ -52,8 +52,9 @@ if ($path === '/api/visitor') {
     if ($method !== 'POST') canvas_json(['error' => '操作が不正です'], 405);
     if (!canvas_csrf_valid()) canvas_json(['error' => '操作を再読み込みしてください'], 403);
     $body = canvas_body();
+    $restoreOnly = ($body['restoreOnly'] ?? false) === true;
     $nickname = trim((string)($body['nickname'] ?? ''));
-    if ($nickname === '' || mb_strlen($nickname) > 40) canvas_json(['error' => 'ニックネームは1～40文字で入力してください'], 400);
+    if (!$restoreOnly && ($nickname === '' || mb_strlen($nickname) > 40)) canvas_json(['error' => 'ニックネームは1～40文字で入力してください'], 400);
     $providedToken = strtolower(trim((string)($body['visitorToken'] ?? '')));
     if ($providedToken !== '' && !preg_match('/^[a-f0-9]{64}$/D', $providedToken)) $providedToken = '';
 
@@ -69,6 +70,12 @@ if ($path === '/api/visitor') {
             if (is_string($found) && preg_match('/^[a-f0-9]{32}$/D', $found)) $visitorId = $found;
         }
 
+        if ($restoreOnly) {
+            if ($visitorId === null) canvas_json(['error' => '以前の利用者を確認できません'], 401);
+            $q = $db->prepare('SELECT nickname FROM canvas_visitors WHERE id = ?');
+            $q->execute([$visitorId]);
+            $nickname = (string)$q->fetchColumn();
+        }
         if ($visitorId !== null) {
             $db->prepare('UPDATE canvas_visitors SET nickname = ?, ip_address = ?, user_agent = ?, '
                 . 'visit_count = visit_count + 1, last_seen_at = ? WHERE id = ?')

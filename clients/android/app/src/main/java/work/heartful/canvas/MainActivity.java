@@ -85,17 +85,24 @@ public final class MainActivity extends ComponentActivity {
         // A previous session's normal mode must not leave the clock visible on
         // the next launch. Preserve an explicit toggle only across recreation.
         fullscreenEnabled = savedInstanceState == null || savedInstanceState.getBoolean(FULLSCREEN_STATE, true);
-        String bundledCommit = readWebVersion(null).optString("commit", "");
+        JSONObject bundledVersion = readWebVersion(null);
+        String bundledCommit = bundledVersion.optString("commit", "");
         boolean shellUpdated = shell.getInt("installedVersion", 0) != BuildConfig.VERSION_CODE ||
             !shell.getString("bundledCommit", "").equals(bundledCommit);
+        // Recover an interrupted activation before comparing the confirmed bundle.
+        if (!shell.getString("pendingCommit", "").isEmpty()) rollbackWebUpdate();
+        File downloadedUI = new File(getFilesDir(), "canvas-web");
+        JSONObject downloadedVersion = readWebVersion(downloadedUI);
+        if (downloadedUI.exists() && (!new File(downloadedUI, "index.html").isFile() ||
+                !WebVersions.preferDownloaded(downloadedVersion.optLong("commitTime", 0), bundledVersion.optLong("commitTime", 0)))) {
+            // Static UI only. Do not clear WebView storage, cookies or note files.
+            deleteTree(downloadedUI);
+        }
         if (shellUpdated) {
-            deleteTree(new File(getFilesDir(), "canvas-web"));
             deleteTree(new File(getFilesDir(), "canvas-web-next"));
             deleteTree(new File(getFilesDir(), "canvas-web-old"));
             shell.edit().putInt("installedVersion", BuildConfig.VERSION_CODE).putString("bundledCommit", bundledCommit).apply();
         }
-        // A process death before the new bundle confirms startup rolls back only static UI.
-        if (!shell.getString("pendingCommit", "").isEmpty()) rollbackWebUpdate();
         nativeDownloads = new NativeDownloads(this);
         File[] abandonedExports = getCacheDir().listFiles((dir, name) -> name.startsWith("kaeru-export-") && name.endsWith(".tmp"));
         if (abandonedExports != null) for (File export : abandonedExports) export.delete();

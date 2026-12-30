@@ -3,9 +3,10 @@ import {LockKeyhole} from 'lucide-react';
 import {activateDevice} from '@/lib/private-devices';
 import type {Session} from '@/lib/offline-session';
 
-export const PRIVATE_APK='https://github.com/Taiju-h/canvas/releases/download/v0.4.6-private/KaeruNote-0.4.6.apk';
+export const PRIVATE_APK='https://github.com/Taiju-h/canvas/releases/download/v0.4.7-startup/KaeruNote-0.4.7.apk';
 export default function PrivateDeviceGate({session,onReady,onRetry,busy:retrying=false}:{session:Session;onReady:(next:Session)=>void;onRetry:()=>void;busy?:boolean}){
-  const [name,setName]=useState(''),[code,setCode]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const name=/Android/i.test(navigator.userAgent)?'Android端末':/iPad|iPhone|iPod/i.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1?'iOS端末':'PC・ブラウザ';
+  const [code,setCode]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const canRegister=!!session.csrfToken&&!session.upgradeRequired&&!session.setupRequired;
   return <main className="visitor-gate kn-private-gate" aria-labelledby="private-title"><section className="visitor-card">
     <div className="visitor-mark"><LockKeyhole size={27}/></div><p className="kn-private-eyebrow">PERSONAL WORKSPACE</p>
@@ -17,10 +18,9 @@ export default function PrivateDeviceGate({session,onReady,onRetry,busy:retrying
       event.preventDefault();setBusy(true);setError('');
       try{const next=await activateDevice(session,code,name);setCode('');onReady(next);}catch(error){setError(error instanceof Error?error.message:'端末を登録できません');}finally{setBusy(false);}
     }}>
-      <label htmlFor="private-device-name">この端末の名前</label><input id="private-device-name" value={name} onChange={e=>setName(e.target.value)} maxLength={80} placeholder="例：自分のAndroid" autoComplete="off" required/>
       <label htmlFor="private-device-code">登録コード</label><input id="private-device-code" value={code} onChange={e=>setCode(e.target.value)} maxLength={48} placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX" autoComplete="off" autoCapitalize="characters" spellCheck={false} required/>
       <p className="visitor-note">初回のコードはサーバー設定時に発行されます。2台目からは、登録済みの端末の「自分の端末」で発行できます。</p>
-      <button type="submit" disabled={busy||!name.trim()||!code.trim()}>{busy?'登録中…':'この端末を登録して開く'}</button>
+      <button type="submit" disabled={busy||!code.trim()}>{busy?'登録中…':'この端末を登録して開く'}</button>
     </form>}
     {(error||session.error)&&<p role="alert" className="visitor-error">{error||session.error}</p>}
     <button type="button" className="kn-private-retry" onClick={onRetry} disabled={retrying||busy}>{retrying?'接続確認中…':'接続を再確認'}</button>

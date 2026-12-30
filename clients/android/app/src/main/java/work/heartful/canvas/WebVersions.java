@@ -9,6 +9,9 @@ final class WebVersions {
         try { return Integer.parseInt(version.split("\\.")[0]); }
         catch (NumberFormatException ignored) { return 0; }
     }
+    static boolean preferDownloaded(long downloadedTime, long bundledTime) {
+        return downloadedTime > 0 && downloadedTime > bundledTime;
+    }
     static boolean canInstall(long candidateTime, long installedTime, long bundledTime) {
         return candidateTime > 0 && candidateTime >= Math.max(installedTime, bundledTime);
     }
