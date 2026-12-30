@@ -25,7 +25,7 @@ import ResizableNoteSidebar from './resizable-note-sidebar';
 import {isScreenFullscreen,setScreenFullscreen} from '@/lib/screen-fullscreen';
 import {categoryPath,categoryPaths,inCategory,movedCategory,matchesSearch,searchExcerpt} from '@/lib/note-organization';
 import { useNotes, type SharedAccess } from '@/lib/use-notes';
-import { api, blankNote, block, cleanHTML, markdownHTML, download, escapeHTML, exportMarkdown, fileURL, id32, plainText, uploadAttachment, type NoteBlock, type NoteDoc, type NoteMeta, type NoteRecord, type Attachment } from '@/lib/notes';
+import { api, blankNote, block, cleanHTML, markdownHTML, download, escapeHTML, exportMarkdown, fileURL, id32, plainText, uploadAttachment, type NoteBlock, type NoteDoc, type NoteMeta, type NoteRecord, type NoteIndex, type Attachment } from '@/lib/notes';
 import { readJex, type JexArchive } from '@/lib/jex';
 import { importJex } from '@/lib/import-jex';
 import { inverseTransformPoint, type Point, type Item } from '@/lib/canvas';
@@ -58,7 +58,8 @@ import NoteHome from './note-home';
 import BotSettings from './bot-settings';
 import BotSearchDialog from './bot-search-dialog';
 import {useAutoTags} from '@/lib/use-auto-tags';
-import {allNoteTags,tagKey} from '@/lib/auto-tags';
+import {allNoteTags,tagKey,matchesFileTag,groupColor} from '@/lib/auto-tags';
+import {TagTabs,FileGroup,FileTagChips,EditFileTags} from './note-file-tags';
 
 function LegacyImage({docId,imageId,x,y,w,h}:{docId:string;imageId:string;x:number;y:number;w:number;h:number}) {
   const [url,setURL]=useState('');
@@ -233,6 +234,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   const bot=useAutoTags(accountId,notes,!sharedAccess);
   const [botSettingsOpen,setBotSettingsOpen]=useState(false);
   const [botSearchOpen,setBotSearchOpen]=useState(false);
+  const [tagEditRow,setTagEditRow]=useState<NoteIndex|null>(null);
   const [homeOpen,setHomeOpen]=useState(()=>!sharedAccess&&new URL(location.href).searchParams.get('view')!=='organize'&&!/^(?:local-)?[a-f0-9]{32}$/i.test(new URL(location.href).searchParams.get('d')||''));
   const [reminderOpen,setReminderOpen]=useState(false);const [reminderDraft,setReminderDraft]=useState('');
   const [devicesOpen,setDevicesOpen]=useState(false);
@@ -1428,10 +1430,11 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     download('Canvas-メモ整理.md',texts.join('\n\n<!-- 次のメモ -->\n\n'));download('Canvas-分類.json',JSON.stringify({version:1,notes:entries},null,2),'application/json');
   }catch(err){if(throwErrors)throw err;notes.setError(String(err));}}
   const categories=categoryPaths([...(workspace?.categories||[]),...notes.list.map(n=>n.note?.category||'')]);
-  const tags=[...new Set(notes.list.filter(n=>!n.note?.trashedAt).flatMap(n=>allNoteTags(n.note)))].sort();
+  const tagRows=notes.list.filter(n=>!n.note?.trashedAt&&(!category||(includeChildren?inCategory(n.note?.category||'',category):(n.note?.category||'')===category)));
+  function selectTag(value:string){setTag(value);if(value)setSearchScope('filtered');}
   const searching=query.trim().length>0;
   const filtered=notes.list.filter(n=>Boolean(n.note?.trashedAt)===trash &&
-    ((searching&&searchScope==='all')||((!category||(includeChildren?inCategory(n.note?.category||'',category):(n.note?.category||'')===category))&&(!tag||allNoteTags(n.note).includes(tag)))) &&
+    ((searching&&searchScope==='all')||((!category||(includeChildren?inCategory(n.note?.category||'',category):(n.note?.category||'')===category))&&matchesFileTag(n.note,tag))) &&
     matchesSearch(`${n.title} ${n.searchText||''} ${n.note?.category||''} ${allNoteTags(n.note).join(' ')}`,query))
     .sort((a,b)=>Number(!!b.note?.pinned)-Number(!!a.note?.pinned)||b.updated_at-a.updated_at);
   function navigateCategory(path:string){setCategoryBrowserOpen(true);setCategory(path);setTrash(false);setQuery('');setTag('');}
@@ -1443,14 +1446,19 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   async function createNote(){try{(document.activeElement as HTMLElement)?.blur();await notes.persistPending();setTrash(false);setQuery('');setTag('');const next=notesNew();if(homeOpen)next.note={category:'',tags:[],autoTitle:true};await notes.create(next);if(homeOpen){setWorkspaceView('memo');setSidebar(false);setLayersOpen(false);useNoteLayer();setHomeOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLElement>('.notes-fixed-editor[contenteditable=true]')?.focus());}else finishNoteSelection();}catch(error){notes.setError(String(error));}}
   function notesNew(){const next=blankNote();next.note={category,tags:[],autoTitle:true};return next;}
   const browsingNotes=categoryBrowserOpen&&!trash;
-  function noteList(){return <div className="notes-list">{filtered.map(n=><button key={n.id} className={`notes-list-item ${n.id===record?.id?'active':''}`} disabled={importing||attaching||notes.busy||organizing} onClick={()=>void openNote(n.id)}>
-    <strong><FileText size={17}/>{n.note?.pinned&&<Pin size={13}/>} {n.title||'新しいメモ'}</strong><p>{searching?searchExcerpt(n.searchText||n.excerpt||'',query):n.excerpt||'テキストのないメモ'}</p><footer><time>{new Date(n.updated_at).toLocaleDateString('ja-JP',{month:'short',day:'numeric'})}</time><span title={n.note?.category}>{n.note?.category||'未分類'}</span>{n.note?.importState==='pending'&&<em>取込途中</em>}</footer></button>)}
+  function noteList(){return <div className="notes-list kn-file-grid">{filtered.map(n=><article key={n.id} className={`kn-sidebar-file-card kn-file-card ${n.id===record?.id?'active':''}`} style={{borderTopColor:groupColor(n.note?.category||'').accent}}>
+    <button className={`notes-list-item ${n.id===record?.id?'active':''}`} disabled={importing||attaching||notes.busy||organizing} onClick={()=>void openNote(n.id)}>
+      <strong>{n.note?.pinned&&<Pin size={13}/>} {n.title||'新しいメモ'}</strong><p>{searching?searchExcerpt(n.searchText||n.excerpt||'',query):n.excerpt||'テキストのないメモ'}</p>
+      <FileGroup category={n.note?.category||''}/><FileTagChips meta={n.note}/><footer><time>{new Date(n.updated_at).toLocaleDateString('ja-JP',{month:'short',day:'numeric'})}</time>{n.note?.importState==='pending'&&<em>取込途中</em>}</footer></button>
+      {!trash&&n.note?.importState!=='pending'&&<div className="kn-file-card-actions"><button className="kn-file-tag-edit" aria-label={n.title+'のタグを編集'} title="タグを編集" disabled={importing||attaching||notes.busy||organizing} onClick={()=>setTagEditRow(n)}><Tag size={15}/>タグ</button></div>}
+      </article>)}
     {!filtered.length&&<div className="notes-empty"><FileText size={27}/><p>{browsingNotes&&!searching?'このフォルダにはNoteがありません。':'該当するNoteはありません。'}</p>{browsingNotes&&<small>「新規Note」で作成できます。</small>}</div>}</div>;}
   function categoryScope(){return <label><input type="checkbox" checked={includeChildren} onChange={e=>setIncludeChildren(e.target.checked)}/>子カテゴリを含める</label>;}
   const folderNotePicker=<section className="notes-folder-note-picker" aria-label="選択フォルダのNote一覧">
     <header><div><small>NOTE</small><h2>{category.split(' / ').at(-1)||'すべてのNote'}</h2><span>{filtered.length} 件</span></div>
       <button className="notes-folder-new" aria-label="＋ このカテゴリに新規ノート" disabled={importing||attaching||notes.busy||organizing} onClick={()=>void createNote()}><Plus size={16}/>新規Note</button></header>
     <div className="notes-folder-scope">{categoryScope()}{searching&&searchScope==='all'&&<small>全カテゴリの検索結果</small>}</div>
+    <TagTabs rows={tagRows} value={tag} onChange={selectTag}/>
     {noteList()}
     <footer role="status">分類：{{saved:'保存済み',syncing:'同期中',pending:'端末に保存済み・同期待ち',conflict:'競合あり',complete:'同期完了'}[classificationStatus]}</footer>
   </section>;
@@ -1619,7 +1627,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     onPointerMoveCapture={touchButtons.onPointerMoveCapture} onPointerUpCapture={touchButtons.onPointerUpCapture} onPointerCancelCapture={touchButtons.onPointerCancelCapture} onClickCapture={touchButtons.onClickCapture} onContextMenuCapture={touchButtons.onContextMenuCapture}
     onContextMenu={event=>{if((event.target as HTMLElement).closest(".kn-home")||organizerOpen||referenceView)return;event.preventDefault();openWorkspaceMenu(event.target as Element,event.clientX,event.clientY);}}>
     {workspaceMenu&&<WorkspaceContextMenu point={workspaceMenu} items={workspaceMenuItems()} onClose={()=>setWorkspaceMenu(null)}/>}
-    {!sharedAccess&&<NoteHome open={homeOpen} onDismiss={()=>setHomeOpen(false)} rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onBotSettings={()=>setBotSettingsOpen(true)} onBotSearch={()=>setBotSearchOpen(true)} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onDismissError={()=>notes.setError('')} bot={bot}/>}
+    {!sharedAccess&&<NoteHome open={homeOpen} onDismiss={()=>setHomeOpen(false)} rows={notes.list} ready={notes.indexReady} busy={notes.busy||importing||attaching||organizing} error={notes.error} onOpen={id=>void openNote(id)} onCreate={()=>void createNote()} onFolders={()=>{setHomeOpen(false);setSidebar(true);setCategory('');setTag('');setTrash(false);setQuery('');}} onSettings={()=>{setHomeOpen(false);setSettings(true);}} onBotSettings={()=>setBotSettingsOpen(true)} onBotSearch={()=>setBotSearchOpen(true)} onPin={id=>void notes.pinReference(id,'note').catch(error=>notes.setError(String(error)))} onEditTags={setTagEditRow} onDismissError={()=>notes.setError('')} bot={bot}/>}
     <header className="notes-header notes-header-compact">
       {!sharedAccess&&<button className="notes-header-icon" aria-label="ホームへ戻る" title="新規作成・履歴を表示" disabled={importing||attaching||organizing||notes.busy} onClick={()=>void returnHome()}><ChevronLeft size={22}/></button>}
       {!sharedAccess&&<button className="notes-header-icon notes-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'} aria-expanded={sidebar} aria-controls="notes-file-navigation" title={sidebar?'メモ一覧を閉じる':'メモ一覧を開く'}>{sidebar?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button>}
@@ -1668,7 +1676,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         </section>}
         <div className="notes-navigation"><button className={!trash&&!category?'active':''} onClick={()=>{setTrash(false);setCategory('');setTag('');setQuery('');}}>すべてのメモ <small>{notes.list.filter(n=>!n.note?.trashedAt).length}</small></button><button className={trash?'active':''} onClick={()=>{setTrash(true);setQuery('');setCategory('');setTag('');}}><Trash2 size={15}/>ゴミ箱 <small>{notes.list.filter(n=>n.note?.trashedAt).length}</small></button></div>
         <CategoryTree paths={categories} notes={notes.list} selected={category} expanded={browsingNotes} notePicker={folderNotePicker} onExpand={()=>{setTrash(false);setCategoryBrowserOpen(true);}} onCollapse={collapseCategoryBrowser} onSelect={navigateCategory} disabled={organizing||importing||attaching} onManage={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onCreate={()=>{setCategoryManagerKind('create');setCategoryManager(true);}} onDelete={()=>{setCategoryManagerKind('delete');setCategoryManager(true);}}/>
-        <div className="notes-filters"><label><Tag size={15}/><select aria-label="タグで絞り込み" value={tag} onChange={e=>{setTag(e.target.value);setQuery('');}}><option value="">すべてのタグ</option>{tags.map(t=><option key={t}>{t}</option>)}</select></label></div>
+        {!browsingNotes&&!trash&&<TagTabs rows={tagRows} value={tag} onChange={selectTag}/>}
         <div className="notes-count" role="status">{searching?(searchScope==='all'?'横断検索':'絞り込み検索'):trash?'ゴミ箱':category||'すべてのメモ'} · {filtered.length} 件</div>
         {!browsingNotes&&<div className="notes-inline-folder" role="region" aria-label="左メニューのNote一覧">
           {category&&<button className="notes-inline-parent" title={category.split(' / ').slice(0,-1).join(' / ')||'全体'} aria-label="親フォルダを開く" onClick={()=>navigateCategory(category.split(' / ').slice(0,-1).join(' / '))}><ChevronLeft size={14}/><Folder size={14}/><span>{category.split(' / ').slice(-2,-1)[0]||'全体'}</span></button>}
@@ -1879,7 +1887,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
               <FixedNoteLayer docId={record.id} onNavigate={id=>void openNote(id)} onDownloadFile={saveAttachment} html={fixedNote.html} visible={true} locked={fixedNote.locked||!!meta.trashedAt||organizing||importing||notes.busy||meta.importState==='pending'} active={true} onChange={updateFixedNote} onPaste={files=>void attach(files)}/>
               {!!doc?.blocks?.length&&<span className="kn-simple-text-label">レイアウト内のテキスト</span>}
               {[...(doc?.blocks||[])].sort((a,b)=>a.y-b.y||a.x-b.x).map(b=><EditableBlock key={b.id} docId={record.id} block={b} readOnly={!!doc?.layers.find(l=>l.id===b.layerId)?.locked||!!meta.trashedAt||organizing||importing||notes.busy||meta.importState==='pending'} selected={false} focused={false} onFocus={()=>setFocus(b.id)} onChange={(html)=>updateBlock(b.id,html,b.h)} onDrag={()=>{}} onSize={()=>{}} onPaste={files=>void attach(files)} onNavigate={id=>void openNote(id)} onDownloadFile={saveAttachment}/>)}
-              {!!allNoteTags(meta).length&&<div className="kn-note-tags" aria-label="メモのタグ">{allNoteTags(meta).map(tag=><span key={tag} className="kn-note-tag">{(meta.aiTags||[]).some(value=>tagKey(value)===tagKey(tag))&&!(meta.tags||[]).some(value=>tagKey(value)===tagKey(tag))?<Sparkles size={12}/>:null}#{tag}{(meta.aiTags||[]).some(value=>tagKey(value)===tagKey(tag))&&!(meta.tags||[]).some(value=>tagKey(value)===tagKey(tag))&&!meta.trashedAt&&<button aria-label={'AIタグ '+tag+' を削除'} title="このAIタグを今後も除外" onClick={()=>changeMeta({aiTags:(meta.aiTags||[]).filter(value=>tagKey(value)!==tagKey(tag)),aiTagExcluded:[...new Set([...(meta.aiTagExcluded||[]),tag])].slice(-100)})}><X size={13}/></button>}</span>)}</div>}
+              {!sharedAccess&&<div className="kn-note-tags" aria-label="メモのタグ"><button className="kn-edit-current-tags" disabled={!!meta.trashedAt||organizing||meta.importState==='pending'} onClick={()=>record&&setTagEditRow({...record,note:meta})}><Tag size={14}/>タグを編集</button>{allNoteTags(meta).map(tag=><span key={tag} className="kn-note-tag">{(meta.aiTags||[]).some(value=>tagKey(value)===tagKey(tag))&&!(meta.tags||[]).some(value=>tagKey(value)===tagKey(tag))?<Sparkles size={12}/>:null}#{tag}{(meta.aiTags||[]).some(value=>tagKey(value)===tagKey(tag))&&!(meta.tags||[]).some(value=>tagKey(value)===tagKey(tag))&&!meta.trashedAt&&<button aria-label={'AIタグ '+tag+' を削除'} title="このAIタグを今後も除外" onClick={()=>changeMeta({aiTags:(meta.aiTags||[]).filter(value=>tagKey(value)!==tagKey(tag)),aiTagExcluded:[...new Set([...(meta.aiTagExcluded||[]),tag])].slice(-100)})}><X size={13}/></button>}</span>)}</div>}
               {bot.enabled&&bot.status!=='idle'&&<div className="kn-bot-status" role="status"><Sparkles size={14}/>{bot.status==='thinking'?'BOTがタグを考えています':bot.status==='offline'?'タグ付けは接続後':bot.status==='error'?'BOT：'+bot.message:'タグ付け待ち'}</div>}
               </div>:<div className="notes-surface"  style={{width:Math.max(width*scale,scroll.current?.clientWidth||0),height:Math.max(height*scale,fixedHeight)}}>
                 <div ref={plane} className={`notes-plane tool-${tool}`} tabIndex={0} style={{...gridStyle(doc),width,height,transform:`scale(${scale})`,pointerEvents:notes.busy||importing||organizing||meta.trashedAt||meta.importState==='pending'?'none':undefined}}
@@ -2126,6 +2134,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         <p>元の本文・分類も保持します。同じメモの再取り込みはスキップし、途中で止まった分は再開します。</p><button className="notes-primary" disabled={importing} onClick={()=>void runImport()}>取り込みを開始</button></>}
       <p role="status">{importMessage}</p>{importing&&<button onClick={()=>{cancelImport.current=true;setImportMessage('現在の添付を保存後に中断します…');}}>中断</button>}
     </section></div>}
+    {!sharedAccess&&tagEditRow&&<EditFileTags key={tagEditRow.id} row={tagEditRow} onClose={()=>setTagEditRow(null)} onSave={async edit=>{if(organizingRef.current||syncingWorkspace.current)throw new Error('分類の同期・整理が終わるまでお待ちください');await notes.updateFileTags(tagEditRow.id,edit);}}/>}
     {!sharedAccess&&organizerOpen&&<NoteOrganizer accountId={accountId} store={notes} categories={categories} workspace={workspace} status={{saved:'保存済み',syncing:'同期中',pending:'端末に保存済み・同期待ち',conflict:'競合あり',complete:'同期完了'}[classificationStatus]} busy={organizing||importing||attaching||notes.busy||classificationStatus==='syncing'} onClose={()=>showOrganizer(false)} onOpen={async id=>{if(!await notes.open(id))throw new Error('ページを開けません。この端末への保存状況と接続を確認してください');finishNoteSelection();showOrganizer(false);}} onFolder={(kind,path)=>{setCategory(path);setCategoryManagerKind(kind);setCategoryManager(true);}} onAssign={assignPages} onResolve={resolveClassification} onExportForAI={()=>exportAll(true)} onImport={async file=>{if(file.size>2_000_000)throw new Error('整理ファイルが大きすぎます');const payload=JSON.parse(await file.text());if(!payload||payload.version!==1||!Array.isArray(payload.notes))throw new Error('整理ファイルの形式が不正です');await assignPages(payload.notes,true);}}/>}
     {!sharedAccess&&referenceView&&<ReferenceLibrary accountId={accountId} store={notes} offline={deviceOffline} categories={categories} initialDownloads={referenceView==='downloads'} onClose={()=>setReferenceView(null)} onOpen={async id=>{if(!await notes.open(id))throw new Error('この端末に未取得のメモです。接続して取得してください');finishNoteSelection();setReferenceView(null);}} onInsert={insertReference}/>}
   </main>;

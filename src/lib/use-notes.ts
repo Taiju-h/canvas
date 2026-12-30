@@ -10,7 +10,7 @@ import {inCategory,movedCategory} from './note-organization';
 import {loadOfflineWorkspace} from './offline-workspace';
 import {noteSyncPaused} from './note-sync-pause';
 import {isIdleFor} from './idle-sync';
-import {automaticTags,buildTagSource} from './auto-tags';
+import {automaticTags,buildTagSource,editFileTags,type FileTagEdit} from './auto-tags';
 import {plainText} from './notes';
 import type {CategoryOperation} from '../components/note-categories';
 
@@ -318,6 +318,20 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     clearTimeout(timers.current.get(id));timers.current.set(id,setTimeout(()=>void save(id),700));
     return true;
   }
+  async function updateFileTags(requestedId:string,edit:FileTagEdit){
+    if(shared)throw new Error('共有画面ではタグを編集できません');
+    if(loadOfflineWorkspace(accountId).pending.length)throw new Error('分類の同期待ちです。同期完了後にタグを編集してください。');
+    const loaded=await readForExport(requestedId),id=promoted.current.get(loaded.id)||loaded.id;
+    const current=records.current.get(id);
+    const latest=current&&(current.dirty||current.revision>=loaded.revision)?current:loaded;
+    if(latest.content.note?.trashedAt||latest.content.note?.importState==='pending'||blocked.current.has(id))throw new Error('取り込み・競合・ゴミ箱内のメモは編集できません。');
+    if(loadOfflineWorkspace(accountId).pending.length)throw new Error('分類の同期待ちです。同期完了後にタグを編集してください。');
+    const meta=latest.content.note||{category:'',tags:[]};
+    const note=editFileTags(meta,edit);
+    const next={...latest,id,content:{...latest.content,note},updated_at:Date.now(),dirty:true};
+    show(next);await persist(next);
+    clearTimeout(timers.current.get(id));timers.current.set(id,setTimeout(()=>void save(id),700));
+  }
   async function pinReference(requestedId:string,key:string){
     if(shared)throw new Error('共有画面では資料を固定できません');
     const loaded=await readForExport(requestedId),id=loaded.id;
@@ -545,6 +559,6 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
   }
   async function resumeSync(){await refresh();for(const row of records.current.values())if(row.dirty)void save(row.id);}
   function forgetRecoverySource(id:string){clearTimeout(timers.current.get(id));timers.current.delete(id);records.current.delete(id);synced.current.delete(id);blocked.current.delete(id);setList(rows=>rows.filter(n=>n.id!==id));if(active.current===id){active.current='';setRecord(null);setConflict(false);}}
-  return {forgetRecoverySource,resolveId:(id:string)=>promoted.current.get(id)||id,readForExport,readForAutoTags,applyAutoTags,pinReference,indexReady,persistPending,settleSaves,hasUnsynced,reconcileClassification,resumeSync,record,list,status,error,setError,busy,conflict,change,save,open,create,refresh,flushAll,applyOfflineCategory,prepareOffline,refreshReferences,applyLocalMetadata,acceptMetadata,
+  return {forgetRecoverySource,resolveId:(id:string)=>promoted.current.get(id)||id,readForExport,readForAutoTags,applyAutoTags,updateFileTags,pinReference,indexReady,persistPending,settleSaves,hasUnsynced,reconcileClassification,resumeSync,record,list,status,error,setError,busy,conflict,change,save,open,create,refresh,flushAll,applyOfflineCategory,prepareOffline,refreshReferences,applyLocalMetadata,acceptMetadata,
     recover:()=>record && create(structuredClone(record.content),record.title+'（競合から復元）')};
 }

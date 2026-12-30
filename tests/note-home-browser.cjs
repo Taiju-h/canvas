@@ -17,6 +17,7 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
   const hidden=docs.get((3).toString(16).padStart(32,'0'));
   hidden.content.note.aiTagDisabled=true;hidden.content.note.tags=['SECRET-TAG'];
   hidden.content.fixedNote.html='<p>本文 3 Keller SECRET-TEXT</p>';
+  const editTarget=docs.get((56).toString(16).padStart(32,'0'));editTarget.content.note.category='仕事 / 開発';editTarget.content.note.aiTags=['不要タグ'];
   let searches=0;
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
@@ -76,6 +77,30 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
     assert.ok(createBox.x+createBox.width<=historyBox.x+1,'new and history panes are side by side');
     const floatStyles=await page.evaluate(()=>{const style=selector=>getComputedStyle(document.querySelector(selector));return {newColor:style('.kn-startup-create .kn-home-fab').color,newBg:style('.kn-startup-create .kn-home-fab').backgroundImage,historyBg:style('.kn-startup-history').backgroundColor,headerBg:style('.kn-startup-history .kn-home-header').backgroundColor,editorBg:style('.kn-empty-editor').backgroundColor,shadow:style('.kn-startup-history').boxShadow};});
     assert.notEqual(floatStyles.historyBg,floatStyles.editorBg);assert.notEqual(floatStyles.headerBg,floatStyles.historyBg);assert.notEqual(floatStyles.shadow,'none');assert.notEqual(floatStyles.newBg,'none');
+    // The recent card grid has at least two visible columns on a phone and four on a tablet.
+    const colCount=()=>home.locator('.kn-file-grid').last().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    assert.ok(await colCount()>=2,'phone card grid');
+    await page.setViewportSize({width:1280,height:800});assert.ok(await colCount()>=4,'tablet card grid');
+    await page.setViewportSize({width:390,height:844});
+    const group=home.getByLabel('グループで絞り込み');
+    await group.selectOption('group:仕事');assert.equal(await home.locator('.kn-home-row').count(),1);
+    await home.getByRole('button',{name:/#不要タグ/}).click();assert.equal(await home.locator('.kn-home-row').count(),1);
+    await home.getByRole('button',{name:'メモ 56のタグを編集',exact:true}).click();
+    const tagDialog=page.getByRole('dialog',{name:'タグを編集',exact:true});
+    await tagDialog.getByLabel('手動タグ').fill('アイデア、設計');
+    await tagDialog.getByRole('button',{name:/#不要タグ/}).click();
+    await tagDialog.getByRole('button',{name:'保存',exact:true}).click();
+    await tagDialog.waitFor({state:'hidden'});
+    await home.getByRole('button',{name:/#設計/}).click();
+    assert.equal(await home.locator('.kn-home-row').count(),1);
+    assert.match(await home.locator('.kn-home-row').innerText(),/#設計/);
+    assert.doesNotMatch(await home.locator('.kn-home-row').innerText(),/#不要タグ/);
+    for(let i=0;i<50&&!docs.get(editTarget.id).content.note.tags.includes('設計');i++)await new Promise(r=>setTimeout(r,100));
+    assert.deepEqual(docs.get(editTarget.id).content.note.tags,['アイデア','設計']);
+    assert.ok(docs.get(editTarget.id).content.note.aiTagExcluded.includes('不要タグ'));
+    assert.deepEqual(docs.get(editTarget.id).content.fixedNote,editTarget.content.fixedNote);
+    assert.deepEqual(docs.get(editTarget.id).content.blocks,editTarget.content.blocks);
+    await group.selectOption('');
     await page.mouse.click(3,810);
     await home.waitFor({state:'hidden'});
     assert.equal(await page.locator('.kn-empty-new').isVisible(),true);

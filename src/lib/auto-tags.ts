@@ -47,3 +47,63 @@ export function enqueueTag(queue:TagQueueEntry[],entry:TagQueueEntry):TagQueueEn
   if(existing?.basis===entry.basis)return queue;
   return [...queue.filter(q=>q.id!==entry.id),entry];
 }
+
+/** File filters use the same normalized keys for manual and generated tags. */
+export function fileTagTabs(rows:{note?:NoteMeta}[]){
+  const map=new Map<string,{key:string;label:string;count:number}>();
+  for(const row of rows){
+    if(row.note?.trashedAt||row.note?.importState==='pending')continue;
+    const seen=new Set<string>();
+    for(const label of allNoteTags(row.note)){
+      const key=tagKey(label);if(!key||seen.has(key))continue;seen.add(key);
+      const existing=map.get(key);if(existing)existing.count++;
+      else map.set(key,{key,label,count:1});
+    }
+  }
+  return [...map.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label,'ja'));
+}
+export function matchesFileTag(meta:NoteMeta|undefined,key:string){
+  return !key||allNoteTags(meta).some(tag=>tagKey(tag)===tagKey(key));
+}
+/** Stable colors across devices; no metadata migration or local-only preferences. */
+const fileColors=[
+  ['#dceee2','#23623e','#4b9966'],['#dceafb','#254f83','#588ac8'],
+  ['#f9e9cd','#804c13','#cb913e'],['#f4deed','#823e6e','#be73a8'],
+  ['#e6e0fa','#5c4490','#8d75c9'],['#d8efee','#205f62','#479d9d'],
+  ['#f8dfd8','#923f2f','#d17b65'],['#e8ebcd','#59641e','#93a044'],
+  ['#e1e8f0','#40566f','#7990ae'],['#fae1e3','#8a3a47','#cf7182'],
+  ['#dfedd3','#43632e','#83a85a'],['#eee1d5','#75543a','#b58b6b']
+] as const;
+export function fileColor(value:string){
+  if(!value.trim())return {background:'#ebe8e2',foreground:'#655e53',accent:'#a79c8b'};
+  let hash=0;for(const char of tagKey(value))hash=(Math.imul(hash,31)+char.codePointAt(0)!)>>>0;
+  const [background,foreground,accent]=fileColors[hash%fileColors.length];
+  return {background,foreground,accent};
+}
+export function groupColor(category:string){
+  const root=tagKey(category.split('/')[0]);
+  if(!root)return fileColor('');
+  let hash=2166136261;for(const char of root)hash=Math.imul(hash^char.codePointAt(0)!,16777619)>>>0;
+  const hue=hash%360;
+  return {background:`hsl(${hue} 55% 88%)`,foreground:`hsl(${hue} 55% 27%)`,accent:`hsl(${hue} 49% 47%)`};
+}
+
+export type FileTagEdit={original:string[];manual:string[];removedAI:string[]};
+export function parseManualTags(value:string){
+  const raw=value.split(/[,、\n]/u).map(t=>t.trim()).filter(Boolean);
+  if(raw.some(tag=>tag.normalize('NFKC').length>80))throw new Error('タグは1つにつき80文字以内です。');
+  const tags=normalizeTags(raw,51);
+  if(tags.length>50)throw new Error('タグは50個までです。');
+  return tags;
+}
+export function editFileTags(meta:NoteMeta,edit:FileTagEdit):NoteMeta{
+  if(JSON.stringify(meta.tags||[])!==JSON.stringify(edit.original))throw new Error('別の操作でタグが更新されました。閉じて開き直してください。');
+  const tags=normalizeTags(edit.manual,50);
+  if(edit.manual.length>50||tags.length!==edit.manual.length)throw new Error('タグの形式を確認してください。');
+  const keys=new Set(tags.map(tagKey)),removed=new Set(edit.removedAI.map(tagKey));
+  // Removing manual tags also excludes future AI suggestions of the same tag.
+  const excluded=normalizeTags([...(meta.aiTagExcluded||[]),...(meta.tags||[]).filter(tag=>!keys.has(tagKey(tag))),...edit.removedAI],200)
+    .filter(tag=>!keys.has(tagKey(tag))).slice(-100);
+  const aiTags=(meta.aiTags||[]).filter(tag=>!keys.has(tagKey(tag))&&!removed.has(tagKey(tag))&&!excluded.some(e=>tagKey(e)===tagKey(tag)));
+  return {...meta,tags,aiTags,aiTagExcluded:excluded,organizationLog:[...(meta.organizationLog||[]).slice(-99),{at:new Date().toISOString(),category:meta.category,tags}]};
+}

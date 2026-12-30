@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {allNoteTags,automaticTags,buildTagSource,enqueueTag,normalizeTags} from '../src/lib/auto-tags.ts';
+import {allNoteTags,automaticTags,buildTagSource,enqueueTag,normalizeTags,fileTagTabs,matchesFileTag,groupColor,fileColor,parseManualTags,editFileTags} from '../src/lib/auto-tags.ts';
 const note=(html,meta={})=>({title:'掘削試験',content:{fixedNote:{html},blocks:[{html:'自由配置の内容'}],note:{category:'海外案件',tags:['手動'],...meta}}});
 const plain=html=>html.replace(/<[^>]*>/g,'');
 test('AI tags use distinct metadata, reuse manual tags without duplicate, and honor exclusions',()=>{
@@ -26,4 +26,26 @@ test('queue keeps only the latest version per note; malformed and excessive resu
  assert.equal(enqueueTag(queue,{id:'a',basis:'2'}),queue);
  assert.deepEqual(normalizeTags(['#案件','案件','カンマ,入り',42,null,'A'.repeat(81),'地盤']),['案件','地盤']);
  assert.equal(normalizeTags(Array.from({length:20},(_,i)=>'tag'+i)).length,8);
+});
+
+test('tag tabs combine equivalent manual and AI tags, exclude trash and count each file once',()=>{
+ const rows=[{note:{category:'仕事',tags:['Ｋｅｌｌｅｒ','keller'],aiTags:['地盤改良']}},{note:{category:'仕事',tags:['keller'],aiTags:['地盤改良'],aiTagExcluded:['地盤改良']}},{note:{tags:['keller'],trashedAt:'now'}}];
+ assert.equal(fileTagTabs(rows)[0].count,2);
+ assert.equal(fileTagTabs(rows).find(t=>t.label==='地盤改良').count,1);
+ assert.ok(matchesFileTag(rows[0].note,'KELLER'));
+ assert.ok(!matchesFileTag(rows[1].note,'地盤改良'));
+ assert.deepEqual(groupColor('仕事 / 開発'),groupColor('仕事'));
+ assert.deepEqual(fileColor('Ｋｅｌｌｅｒ'),fileColor('keller'));
+});
+test('manual edits preserve group and unrelated metadata; removed tags stay excluded from AI',()=>{
+ const base={category:'仕事',tags:['旧タグ','残す'],aiTags:['AIタグ','維持'],aiTagExcluded:['除外済'],pinned:true};
+ const next=editFileTags(base,{original:base.tags,manual:parseManualTags('新規、残す、 新規'),removedAI:['AIタグ']});
+ assert.deepEqual(next.tags,['新規','残す']);
+ assert.deepEqual(next.aiTags,['維持']);
+ assert.deepEqual(next.aiTagExcluded,['除外済','旧タグ','AIタグ']);
+ assert.equal(next.category,base.category);assert.equal(next.pinned,true);
+ assert.deepEqual(automaticTags(next,['旧タグ','AIタグ','維持']),['維持']);
+ assert.throws(()=>editFileTags(base,{original:['stale'],manual:[],removedAI:[]}),/更新/);
+ assert.throws(()=>parseManualTags('長'.repeat(81)),/80/);
+ assert.throws(()=>parseManualTags(Array.from({length:51},(_,i)=>'tag'+i).join(',')),/50/);
 });
