@@ -66,3 +66,24 @@ CREATE TABLE IF NOT EXISTS canvas_ai_credentials (
   updated_at BIGINT UNSIGNED NOT NULL,
   CONSTRAINT fk_canvas_ai_credentials_owner FOREIGN KEY (owner_id) REFERENCES canvas_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-account optional device pairing, independent of private server mode.
+CREATE TABLE IF NOT EXISTS canvas_link_devices (
+  id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  name VARCHAR(80) NOT NULL,
+  created_at BIGINT UNSIGNED NOT NULL,
+  expires_at BIGINT UNSIGNED NOT NULL,
+  revoked_at BIGINT UNSIGNED NULL,
+  INDEX idx_canvas_link_devices_owner (owner_id, created_at),
+  CONSTRAINT fk_canvas_link_device_owner FOREIGN KEY (owner_id) REFERENCES canvas_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS canvas_link_invites (
+  code_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  expires_at BIGINT UNSIGNED NOT NULL,
+  INDEX idx_canvas_link_invites_owner (owner_id, expires_at),
+  CONSTRAINT fk_canvas_link_invite_owner FOREIGN KEY (owner_id) REFERENCES canvas_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

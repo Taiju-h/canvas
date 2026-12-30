@@ -1,10 +1,10 @@
 name: Personal device access
 on:
   pull_request:
-    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', '.github/workflows/private-access-check.yml']
+    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', 'tests/device-links-api.mjs', 'sql/schema.mysql.sql', '.github/workflows/private-access-check.yml']
   push:
     branches: [main]
-    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', '.github/workflows/private-access-check.yml']
+    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', 'tests/device-links-api.mjs', 'sql/schema.mysql.sql', '.github/workflows/private-access-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,3 +37,9 @@ jobs:
         env:
           CANVAS_PRIVATE_TEST_DB: '1'
         run: node tests/private-access-api.mjs
+
+      - name: Ordinary account device pairing regression
+        env:
+          CANVAS_PRIVATE_TEST_DB: '1'
+        run: node tests/device-links-api.mjs
+

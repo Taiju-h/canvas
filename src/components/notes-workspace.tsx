@@ -228,7 +228,7 @@ type Action={shiftToggle?:string;ids?:string[];layerId?:string;selection?:InkSel
 function preference(key:string,fallback:string){try{return localStorage.getItem(key)||fallback;}catch{return fallback;}}
 function savePreference(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* Preferences do not gate editing. */}}
 function storedSidebar(){try{return localStorage.getItem('canvas-notes-sidebar')!=='closed' && innerWidth>760;}catch{return innerWidth>760;}}
-export default function NotesWorkspace({accountId,sharedAccess,privateSession,onPrivateRevoked}:{accountId:string;sharedAccess?:SharedAccess;privateSession?:Session;onPrivateRevoked?:()=>void}){
+export default function NotesWorkspace({accountId,sharedAccess,privateSession,onPrivateRevoked,onDeviceLink,initialRecoveryOpen=false}:{accountId:string;sharedAccess?:SharedAccess;privateSession?:Session;onPrivateRevoked?:()=>void;onDeviceLink?:()=>void;initialRecoveryOpen?:boolean}){
   const notes=useNotes(accountId,sharedAccess);const {record}=notes;
   const bot=useAutoTags(accountId,notes,!sharedAccess);
   const [botSettingsOpen,setBotSettingsOpen]=useState(false);
@@ -236,7 +236,8 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
   const [homeOpen,setHomeOpen]=useState(()=>!sharedAccess&&new URL(location.href).searchParams.get('view')!=='organize'&&!/^(?:local-)?[a-f0-9]{32}$/i.test(new URL(location.href).searchParams.get('d')||''));
   const [reminderOpen,setReminderOpen]=useState(false);const [reminderDraft,setReminderDraft]=useState('');
   const [devicesOpen,setDevicesOpen]=useState(false);
-  const [recoveryOpen,setRecoveryOpen]=useState(false);
+  const [recoveryOpen,setRecoveryOpen]=useState(initialRecoveryOpen);
+  useEffect(()=>{const open=()=>setRecoveryOpen(true);window.addEventListener('kaerunote-open-device-recovery',open);return()=>window.removeEventListener('kaerunote-open-device-recovery',open);},[]);
   const deviceOffline=useDeviceOffline(notes,accountId,!sharedAccess&&!recoveryOpen&&!notes.list.some(n=>n.note?.importState==='pending'));
   const [referenceView,setReferenceView]=useState<'browse'|'downloads'|null>(null);
   const [linkTarget,setLinkTarget]=useState<NoteLinkTarget|null>(null);
@@ -257,6 +258,17 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
     document.addEventListener('compositionstart',start);document.addEventListener('compositionend',end);window.addEventListener('kaerunote-before-web-update',before);
     return()=>{document.removeEventListener('compositionstart',start);document.removeEventListener('compositionend',end);window.removeEventListener('kaerunote-before-web-update',before);};
   },[notes.record?.dirty,!!sharedAccess]);
+  useEffect(()=>{
+    const preserve=(event:Event)=>{
+      const detail=(event as CustomEvent<{waitUntil:(job:Promise<unknown>)=>void;progress:(value:{done:number;total:number;files:number;errors:number})=>void}>).detail;
+      detail.waitUntil((async()=>{
+        const result=await notes.prepareOffline(true,detail.progress);
+        if(result.errors)throw new Error('旧保存先の原本をすべて取得できませんでした。データを守るため接続先の切り替えを中止しました');
+      })());
+    };
+    window.addEventListener('kaerunote-before-device-link',preserve);
+    return()=>window.removeEventListener('kaerunote-before-device-link',preserve);
+  },[accountId,notes.record?.id,notes.list.length]);
   const [shareOpen,setShareOpen]=useState(false);
   const [shareLink,setShareLink]=useState('');
   const [shareEnabled,setShareEnabled]=useState(false);
@@ -1642,6 +1654,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
               <button role="menuitem" onClick={()=>showOrganizer(true)}><Folder size={16}/>ページ・フォルダを整理</button>
               <button role="menuitem" onClick={()=>showReferences()}><ImagePlus size={16}/>資料：画像・YouTube・リンク</button>
               <button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);(document.activeElement as HTMLElement)?.blur();setRecoveryOpen(true);}}><Database size={16}/>端末のメモをDBへ保存</button>
+              {onDeviceLink&&<button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);onDeviceLink();}}><Link size={16}/>端末連携</button>}
               <button role="menuitem" disabled={organizing||importing||attaching} onClick={()=>{setSidebarMenuOpen(false);setImportOpen(true);}}><Upload size={16}/>Joplinから取り込む</button>
               <button role="menuitem" onClick={()=>{setSidebarMenuOpen(false);setSettings(true);}}><Settings2 size={16}/>メモの整理・設定</button>
             </div>}
@@ -1967,6 +1980,7 @@ export default function NotesWorkspace({accountId,sharedAccess,privateSession,on
         {!narrowPanels&&layerDock()}
       </section>
       {!sharedAccess&&settings&&<aside className="notes-settings"><div className="notes-settings-title"><h2>環境設定・メモの整理</h2><button onClick={()=>setSettings(false)} aria-label="設定を閉じる"><X size={18}/></button></div>
+        {onDeviceLink&&<button onClick={()=>{setSettings(false);onDeviceLink();}}><Link size={17}/>端末連携（Android・PC・iPad）</button>}
         <button onClick={()=>showOrganizer(true)}><Folder size={17}/>ページ・フォルダを整理／データを取り出す</button>
         {shortcutHelpButton()}
         <section className="kn-settings-group">

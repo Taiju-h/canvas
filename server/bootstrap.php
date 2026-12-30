@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/private-access.php';
+require_once __DIR__ . '/device-links.php';
 
 function canvas_config_path(): string { return (string)(getenv('CANVAS_CONFIG_FILE') ?: dirname(__DIR__) . '/CONF/canvas-db.ini'); }
 
@@ -81,6 +82,7 @@ function canvas_current_visitor(): ?string
 function canvas_current_actor(): ?string
 {
     if (kn_private_policy() !== null) return kn_private_actor();
+    if (kn_link_has_cookie()) return kn_link_identity()['owner_id'] ?? null;
     return canvas_current_user() ?? canvas_current_visitor();
 }
 

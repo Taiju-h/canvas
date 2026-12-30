@@ -26,6 +26,7 @@ jobs:
       - run: node tests/note-links.cjs
       - run: node tests/private-devices.cjs
       - run: node tests/clipboard-import.cjs
+      - run: node --test tests/device-links-browser.cjs tests/cross-device-sync.cjs
       - run: node tests/device-recovery.cjs
         if: ${{ !cancelled() }}
       - run: node tests/workspace-flow.cjs
@@ -54,3 +55,4 @@ jobs:
             /tmp/kaeru-clipboard-*.png
             /tmp/kaeru-device-recovery*.png
           if-no-files-found: ignore
+

@@ -10,12 +10,13 @@ header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 if (!is_string($path)) canvas_json(['error' => '経路が不正です'], 400);
 kn_private_api($path, $method);
+if ($path === '/api/device-links') kn_link_api($method);
 
 // The client can bind note requests to the account whose local data it is
 // editing. Reject a cookie/session change in a different tab before any read
 // or write. Existing clients and explicitly authorized shared links still work.
 if (isset($_SERVER['HTTP_X_KAERU_ACCOUNT']) &&
-    ($path === '/api/notes-index' || $path === '/api/documents' || str_starts_with($path, '/api/documents/'))) {
+    ($path === '/api/note-workspace' || $path === '/api/notes-index' || $path === '/api/documents' || str_starts_with($path, '/api/documents/'))) {
     $expected = (string)$_SERVER['HTTP_X_KAERU_ACCOUNT'];
     $actor = canvas_current_actor();
     if ($actor === null || !hash_equals($actor, $expected)) {
@@ -26,9 +27,10 @@ if (isset($_SERVER['HTTP_X_KAERU_ACCOUNT']) &&
 
 if ($path === '/api/session') {
     if ($method === 'GET') {
-        $member = canvas_current_user();
-        $visitor = canvas_current_visitor();
-        $actor = $member ?? $visitor;
+        $link = kn_link_has_cookie() ? kn_link_identity() : null;
+        $member = kn_link_has_cookie() ? null : canvas_current_user();
+        $visitor = kn_link_has_cookie() ? null : canvas_current_visitor();
+        $actor = canvas_current_actor();
         $nickname = null;
         if ($visitor !== null) {
             try {
@@ -49,10 +51,12 @@ if ($path === '/api/session') {
             'accountId' => $actor,
             'nickname' => $nickname,
             'csrfToken' => $_SESSION['canvas_csrf'],
+            ...($link ? ['linkedDevice'=>true,'deviceId'=>$link['id']] : []),
         ]);
     }
     if ($method === 'DELETE') {
         if (!canvas_csrf_valid()) canvas_json(['error' => '操作を再読み込みしてください'], 403);
+        kn_link_logout();
         $_SESSION = [];
         session_regenerate_id(true);
         $_SESSION['canvas_csrf'] = bin2hex(random_bytes(32));
@@ -62,6 +66,7 @@ if ($path === '/api/session') {
 }
 
 if ($path === '/api/visitor') {
+    if (kn_link_has_cookie()) canvas_json(['error'=>'端末連携の保存先を使用しています。別の保存先へは端末連携から接続してください'],403);
     if ($method !== 'POST') canvas_json(['error' => '操作が不正です'], 405);
     if (!canvas_csrf_valid()) canvas_json(['error' => '操作を再読み込みしてください'], 403);
     $body = canvas_body();

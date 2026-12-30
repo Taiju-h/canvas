@@ -20,9 +20,10 @@ function checkpointKey(account:string){return'kn-device-recovery:'+account;}
 function journal(account:string):Journal{try{const value=JSON.parse(localStorage.getItem(checkpointKey(account))||'null');if(value?.version===1&&value.entries&&typeof value.entries==='object')return value;}catch{}return{version:1,entries:{}};}
 function checkpoint(account:string,value:Journal){localStorage.setItem(checkpointKey(account),JSON.stringify(value));}
 
-export async function recoveryIndex():Promise<NoteIndex[]>{
+function recoveryApi(accountId:string,path:string,init:RequestInit={}){const headers=new Headers(init.headers);headers.set('X-Kaeru-Account',accountId);return api(path,{...init,headers});}
+export async function recoveryIndex(accountId:string):Promise<NoteIndex[]>{
   const result:NoteIndex[]=[];let offset=0;
-  while(true){const response=await fetchWithTimeout('/canvas/api.php?path=%2Fapi%2Fnotes-index&offset='+offset,{credentials:'same-origin',cache:'no-store'},30000);
+  while(true){const response=await fetchWithTimeout('/canvas/api.php?path=%2Fapi%2Fnotes-index&offset='+offset,{credentials:'same-origin',cache:'no-store',headers:{'X-Kaeru-Account':accountId}},30000);
     if(!response.ok)throw new Error('DBのメモ一覧を取得できません。接続を確認してください');
     const page=await response.json();if(!Array.isArray(page.documents))throw new Error('DBのメモ一覧を確認できません');result.push(...page.documents);
     if(!page.hasMore)return result;if(!Number.isInteger(page.nextOffset)||page.nextOffset<=offset)throw new Error('DBの一覧を全件確認できません');offset=page.nextOffset;
@@ -37,7 +38,7 @@ async function destination(account:string){
 }
 /** Read every local original before any remote writes; a missing file stops the operation. */
 export async function prepareDeviceRecovery(accountId:string,progress:(value:RecoveryProgress)=>void,cancelled=()=>false):Promise<RecoveryPlan>{
-  const connected=await destination(accountId);const server=await recoveryIndex(),owned=new Map(server.map(n=>[n.id,n]));
+  const connected=await destination(accountId);const server=await recoveryIndex(accountId),owned=new Map(server.map(n=>[n.id,n]));
   const local=(await listLocalDocs()).filter(n=>n.owner&&!n.shareToken&&n.content?.version===1&&!(n.accountId===accountId&&(n.content as NoteDoc).note?.deviceRecovery?.stage==='complete'&&owned.has(n.id)&&!n.dirty)) as RecoveryLocal[];
   const sources:Source[]=[],digests=new Map<string,Promise<string>>(),categories=new Set<string>();let alreadySaved=0,done=0;
   for(const category of journal(accountId).categories||[])categories.add(category);
@@ -48,7 +49,7 @@ export async function prepareDeviceRecovery(accountId:string,progress:(value:Rec
     if(record.content.note?.category)categories.add(record.content.note.category);
     progress({phase:'原本を確認',done,total:local.length,page:record.title});
     if(remote&&record.accountId===accountId&&!record.dirty&&record.revision<=remote.revision){alreadySaved++;done++;continue;}
-    if(remote){const saved=await(await api('/api/documents/'+record.id)).json() as NoteRecord;if(saved.title===record.title&&JSON.stringify(saved.content)===JSON.stringify(record.content)){alreadySaved++;done++;continue;}}
+    if(remote){const saved=await(await recoveryApi(accountId,'/api/documents/'+record.id)).json() as NoteRecord;if(saved.title===record.title&&JSON.stringify(saved.content)===JSON.stringify(record.content)){alreadySaved++;done++;continue;}}
     const assets=noteAssets({...record,content:record.content as NoteDoc}),fingerprints:string[]=[];
     for(const asset of assets){
       const key=(asset.documentId||record.id)+':'+asset.id;
@@ -61,7 +62,7 @@ export async function prepareDeviceRecovery(accountId:string,progress:(value:Rec
     sources.push({record,assets,fingerprint,existing});done++;
   }
   progress({phase:'確認完了',done,total:local.length,page:''});
-  const folders=await(await api('/api/note-workspace')).json();
+  const folders=await(await recoveryApi(accountId,'/api/note-workspace')).json();
   return{accountId,destinationName:connected.nickname||connected.deviceName||'接続中の保存先',sources,localCount:local.length,serverCount:server.length,alreadySaved,categories:[...categories],folderAdditions:[...categories].filter(c=>!folders.categories.includes(c)).length};
 }
 
@@ -100,7 +101,7 @@ export async function copyDeviceRecovery(plan:RecoveryPlan,progress:(value:Recov
   check();
   await destination(plan.accountId);
   if(loadOfflineWorkspace(plan.accountId).pending.length)throw new Error('保存先の未同期分類を解決してから集約してください');
-  const state=journal(plan.accountId),mapping=new Map<string,string>(),current=await recoveryIndex(),finished=new Set<string>();
+  const state=journal(plan.accountId),mapping=new Map<string,string>(),current=await recoveryIndex(plan.accountId),finished=new Set<string>();
   state.categories=[...new Set([...(state.categories||[]),...plan.categories])];checkpoint(plan.accountId,state);
   for(const n of current)mapping.set(n.id,n.id);
   // Reserve all IDs first so links and spreadsheet references remain valid in any order.
@@ -109,14 +110,14 @@ export async function copyDeviceRecovery(plan:RecoveryPlan,progress:(value:Recov
     if(!latest||latest.title!==source.record.title||JSON.stringify(latest.content)!==JSON.stringify(source.record.content))throw new Error('確認後に端末のメモが変更されました。もう一度保存状況を確認してください');
     const key=sourceKey(source),known=current.find(n=>marker(n)?.sourceId===source.record.id&&marker(n)?.snapshot===source.fingerprint);
     if(current.some(n=>n.id===source.record.id)){
-      const remote=await(await api('/api/documents/'+source.record.id)).json() as NoteRecord;
+      const remote=await(await recoveryApi(plan.accountId,'/api/documents/'+source.record.id)).json() as NoteRecord;
       if(remote.title===source.record.title&&JSON.stringify(remote.content)===JSON.stringify(source.record.content)){finished.add(key);mapping.set(source.record.id,source.record.id);continue;}
     }
     let entry=state.entries[key];
     if(known)entry=state.entries[key]={targetId:known.id,assets:entry?.targetId===known.id?entry.assets:{}};
     if(!entry||!current.some(n=>n.id===entry.targetId)){
       const content=blankNote();content.note={category:'',tags:[],...source.record.content.note,importState:'pending',deviceRecovery:{sourceId:source.record.id,snapshot:source.fingerprint,stage:'pending',originalId:source.record.recoverySourceId}};
-      const created=await(await api('/api/documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:source.record.title,content})})).json() as NoteRecord;
+      const created=await(await recoveryApi(plan.accountId,'/api/documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:source.record.title,content})})).json() as NoteRecord;
       entry=state.entries[key]={targetId:created.id,assets:{}};current.push(created);
     }
     mapping.set(source.record.id,entry.targetId);if(source.record.recoverySourceId)mapping.set(source.record.recoverySourceId,entry.targetId);checkpoint(plan.accountId,state);
@@ -126,7 +127,7 @@ export async function copyDeviceRecovery(plan:RecoveryPlan,progress:(value:Recov
   for(const source of plan.sources){
     check();if(finished.has(sourceKey(source))){done++;continue;}
     const entry=state.entries[sourceKey(source)],stamp:Marker={sourceId:source.record.id,snapshot:source.fingerprint,stage:'complete',originalId:source.record.recoverySourceId};
-    const present=await(await api('/api/documents/'+entry.targetId)).json() as NoteRecord;
+    const present=await(await recoveryApi(plan.accountId,'/api/documents/'+entry.targetId)).json() as NoteRecord;
     if(marker({...present,note:present.content.note})?.stage==='complete'){done++;continue;}
     progress({phase:'原本をDBへ送信',done,total:plan.sources.length,page:source.record.title});
     for(const asset of source.assets){
@@ -135,20 +136,20 @@ export async function copyDeviceRecovery(plan:RecoveryPlan,progress:(value:Recov
       if(asset.kind==='file'){
         if(!mapped){mapped=entry.assets[asset.id]={id:id32(),kind:'file'};checkpoint(plan.accountId,state);}
         const attachment:Attachment={id:mapped.id,name:asset.name,mime:blob.type||asset.mime||'application/octet-stream',size:blob.size};
-        await uploadAttachment(entry.targetId,attachment,blob,bytes=>{check();progress({phase:'原本をDBへ送信 '+Math.floor(bytes/blob.size*100)+'%',done,total:plan.sources.length,page:source.record.title});});
+        await uploadAttachment(entry.targetId,attachment,blob,bytes=>{check();progress({phase:'原本をDBへ送信 '+Math.floor(bytes/blob.size*100)+'%',done,total:plan.sources.length,page:source.record.title});},undefined,plan.accountId);
       }else if(!mapped){
-        const form=new FormData();form.set('file',blob,asset.name);const saved=await(await api(`/api/documents/${entry.targetId}/images`,{method:'POST',body:form})).json();
+        const form=new FormData();form.set('file',blob,asset.name);const saved=await(await recoveryApi(plan.accountId,`/api/documents/${entry.targetId}/images`,{method:'POST',body:form})).json();
         entry.assets[asset.id]={id:saved.imageId,kind:'image'};checkpoint(plan.accountId,state);
       }
       await putLocalImage(entry.assets[asset.id].id,blob);
     }
     const content=recoveryContent(source.record.content as NoteDoc,entry.targetId,new Map(Object.entries(entry.assets)),mapping,stamp);
     for(const asset of source.assets)if(asset.kind==='file'&&!content.attachments?.some(a=>a.id===entry.assets[asset.id].id))content.attachments=[...(content.attachments||[]),{id:entry.assets[asset.id].id,name:asset.name,mime:asset.mime||'application/octet-stream',size:(await readNoteAsset(source.record.recoverySourceId||source.record.id,asset)).size}];
-    const before=await(await api('/api/documents/'+entry.targetId)).json() as NoteRecord;
+    const before=await(await recoveryApi(plan.accountId,'/api/documents/'+entry.targetId)).json() as NoteRecord;
     const previous=before.content.note?.deviceRecovery;
     if(previous?.snapshot!==source.fingerprint||previous?.sourceId!==source.record.id)throw new Error('保存先が変更されました。元のPCデータは保持しています');
     if(previous.stage==='complete'){done++;continue;}
-    const saved=await(await api('/api/documents/'+entry.targetId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:source.record.title,content,revision:before.revision})})).json();
+    const saved=await(await recoveryApi(plan.accountId,'/api/documents/'+entry.targetId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:source.record.title,content,revision:before.revision})})).json();
     await putLocalDoc({id:entry.targetId,title:source.record.title,content,base:content,baseTitle:source.record.title,baseRevision:saved.revision,revision:saved.revision,updated_at:Date.now(),accountId:plan.accountId,dirty:false,owner:true});
     const original=await getLocalDoc(source.record.id);
     if(original?.accountId===plan.accountId&&original.title===source.record.title&&JSON.stringify(original.content)===JSON.stringify(source.record.content)){
@@ -158,11 +159,11 @@ export async function copyDeviceRecovery(plan:RecoveryPlan,progress:(value:Recov
   }
   for(let attempt=0;attempt<2;attempt++){
     check();
-    const workspace=await(await api('/api/note-workspace')).json(),categories=[...new Set([...(workspace.categories||[]),...plan.categories])];
+    const workspace=await(await recoveryApi(plan.accountId,'/api/note-workspace')).json(),categories=[...new Set([...(workspace.categories||[]),...plan.categories])];
     if(JSON.stringify(categories)===JSON.stringify(workspace.categories))break;
-    try{await api('/api/note-workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({categories,updates:[],revision:workspace.revision})});break;}
+    try{await recoveryApi(plan.accountId,'/api/note-workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({categories,updates:[],revision:workspace.revision})});break;}
     catch(error){if((error as {status?:number}).status!==409||attempt===1)throw error;}
   }
-  const serverCount=(await recoveryIndex()).length;
+  const serverCount=(await recoveryIndex(plan.accountId)).length;
   progress({phase:'保存完了',done,total:plan.sources.length,page:''});return{count:done,serverCount,firstId:mapping.get(plan.sources[0]?.record.id||'')};
 }

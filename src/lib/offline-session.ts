@@ -1,7 +1,7 @@
 import {fetchWithTimeout} from './network';
 export type Session={
   authenticated:boolean;memberAuthenticated?:boolean;accountId?:string;nickname?:string|null;csrfToken?:string;
-  localOnly?:boolean;deviceOnly?:boolean;privateAccess?:boolean;deviceAuthorized?:boolean;
+  localOnly?:boolean;deviceOnly?:boolean;privateAccess?:boolean;deviceAuthorized?:boolean;linkedDevice?:boolean;
   deviceId?:string;deviceName?:string;upgradeRequired?:boolean;minimumAndroidVersion?:string;
   setupRequired?:boolean;error?:string;
 };
