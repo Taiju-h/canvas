@@ -20,6 +20,12 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
   const editTarget=docs.get((56).toString(16).padStart(32,'0'));editTarget.content.note.category='仕事 / 開発';editTarget.content.note.aiTags=['不要タグ'];
   docs.get((4).toString(16).padStart(32,'0')).content.note.tags=['アイデア',...Array.from({length:8},(_,i)=>'横スクロール確認タグ'+i)];
   let searches=0;
+  const readBotRequest=async req=>{
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    const raw=Buffer.concat(chunks).toString();
+    assert.match(req.headers['content-type']||'',/^application\/x-www-form-urlencoded/);
+    return JSON.parse(new URLSearchParams(raw).get('payload'));
+  };
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     const json=(body,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
@@ -28,15 +34,15 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
       if(api==='/api/session'){sessionRequests++;return json(anonymousSession?{authenticated:false,csrfToken:sessionToken}:{authenticated:true,accountId:remoteAccount,csrfToken:sessionToken});}
       if(api==='/api/ai')return json({configured:personalKey,personal:personalKey,server:false});
       if(api==='/api/ai/credentials'){
-        const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());
+        const data=await readBotRequest(req);
         assert.equal(req.headers['x-csrf-token'],sessionToken);assert.equal(data.accountId,accountId);
         if(data.action==='save'){if(data.key!==fakeKey)return json({error:'APIキーを確認してください'},502);personalKey=true;keyWrites++;}
         else if(data.action==='delete'){personalKey=false;}
-        else if(data.action==='test'){assert.ok(personalKey);assert.ok(!('key' in data));keyTests++;return testFails?json({error:'OpenAI APIの利用残高を確認してください（HTTP 429）'},502):json({connected:true});}
+        else if(data.action==='test'){assert.ok(personalKey);assert.ok(!('key' in data));assert.equal(data.probe,'KaeruNote 日本語🐸');keyTests++;return testFails?json({error:'OpenAI APIの利用残高を確認してください（HTTP 429）'},502):json({connected:true,transport:true});}
         return json({configured:personalKey,personal:personalKey,server:false});
       }
       if(api==='/api/ai/search'){
-        const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());
+        const data=await readBotRequest(req);
         assert.equal(req.headers['x-csrf-token'],sessionToken);assert.equal(data.accountId,accountId);
         assert.ok(!JSON.stringify(data).includes('SECRET-TAG'));assert.ok(!JSON.stringify(data).includes('SECRET-TEXT'));
         if(data.phase==='expand'){searches++;return json({terms:['Keller','地盤改良']});}
@@ -45,7 +51,7 @@ test('home, text-only editing, reminder and local-first restart',async()=>{
         const candidate=data.candidates.find(c=>c.title==='メモ 2');assert.ok(candidate,'old note outside recent 50 should be retrieved');
         return json({answer:'地盤改良試験を実施した記録 ['+candidate.ref+']',sources:[{ref:candidate.ref,quote:'Kellerの地盤改良試験を実施した。',reason:'過去の試験記録'},{ref:99,quote:'fabricated',reason:'ignored'}]});
       }
-      if(api==='/api/ai/tags'){const chunks=[];for await(const c of req)chunks.push(c);lastTagRequest=JSON.parse(Buffer.concat(chunks).toString());tagCalls++;return json({tags:['海外案件','地盤改良','アイデア']});}
+      if(api==='/api/ai/tags'){lastTagRequest=await readBotRequest(req);tagCalls++;return json({tags:['海外案件','地盤改良','アイデア']});}
       if(api==='/api/note-workspace')return json({categories:['漫画'],revision:1});
       if(api==='/api/notes-index')return json({documents:[...docs.values()].map(d=>({id:d.id,title:d.title,revision:d.revision,updated_at:d.updated_at,note:d.content.note,excerpt:d.content.fixedNote.html.replace(/<[^>]*>/g,'')+'\n'+d.content.blocks[0]?.html.replace(/<[^>]*>/g,''),searchText:d.content.fixedNote.html+' '+d.content.blocks[0]?.html})),hasMore:false});
       if(api==='/api/documents'&&req.method==='POST'){const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());const id='a'.repeat(32);docs.set(id,{...data,id,revision:1,updated_at:Date.now()});return json({id,revision:1,updated_at:Date.now()});}

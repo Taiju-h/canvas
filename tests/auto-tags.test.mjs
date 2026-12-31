@@ -80,3 +80,14 @@ test('BOT JSON requests never contain isolated UTF-16 surrogates rejected by PHP
  assert.deepEqual(JSON.parse(payload),{text:'文章�',history:[{answer:valid}],tags:['�']});
  assert.equal(wellFormedBotText(valid),valid);
 });
+
+test('BOT HTTP body uses a single form-encoded, Unicode-safe JSON envelope',async()=>{
+ const {botForm}=await import('../src/lib/auto-tags.ts');
+ const source={question:'以前の打ち合わせで決めたことを探して',history:[{answer:'日本語🐸 + & = % \\uD800'}],vocabulary:['末尾\ud800'],accountId:'fixture'};
+ const request=new Request('https://example.test/canvas/api.php?path=%2Fapi%2Fai%2Fsearch',{method:'POST',body:botForm(source)});
+ assert.match(request.headers.get('content-type'),/^application\/x-www-form-urlencoded/);
+ const form=await request.formData();
+ assert.deepEqual([...form.keys()],['payload']);
+ assert.deepEqual(JSON.parse(form.get('payload')),{...source,vocabulary:['末尾�']});
+ assert.ok(!request.url.includes('fixture'));
+});

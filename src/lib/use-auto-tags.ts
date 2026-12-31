@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {api,plainText} from './notes';
-import {allNoteTags,buildTagSource,enqueueTag,normalizeTags,botJSON,createBulkTagJob,advanceBulkTagJob,restoreBulkTagJob,type BulkTagJob,type TagQueueEntry} from './auto-tags';
+import {allNoteTags,buildTagSource,enqueueTag,normalizeTags,botForm,createBulkTagJob,advanceBulkTagJob,restoreBulkTagJob,type BulkTagJob,type TagQueueEntry} from './auto-tags';
 import {isIdleFor} from './idle-sync';
 import {networkAvailable} from './network';
 import type {useNotes} from './use-notes';
@@ -143,7 +143,7 @@ export function useAutoTags(accountId:string,store:ReturnType<typeof useNotes>,a
         if(record&&source){
           const vocabulary=normalizeTags(latest.current.list.filter(row=>!row.note?.trashedAt&&!row.note?.aiTagDisabled&&row.note?.importState!=='pending').flatMap(row=>allNoteTags(row.note)),80);
           lastRequest.current=Date.now();
-          const response=await api('/api/ai/tags',{method:'POST',signal:request.signal,headers:{'Content-Type':'application/json','X-Kaeru-Account':accountId},body:botJSON({title:source.title,text:source.text,category:source.category,manualTags:normalizeTags(record.content.note?.tags,50),vocabulary})},65000);
+          const response=await api('/api/ai/tags',{method:'POST',signal:request.signal,headers:{'X-Kaeru-Account':accountId},body:botForm({title:source.title,text:source.text,category:source.category,manualTags:normalizeTags(record.content.note?.tags,50),vocabulary})},65000);
           const result=await response.json() as {tags?:unknown};
           if(!Array.isArray(result.tags))throw new Error('AIタグの形式が不正です');
           if(!permitted())return;
@@ -181,7 +181,7 @@ export function useAutoTags(accountId:string,store:ReturnType<typeof useNotes>,a
         request=new AbortController();controller.current=request;
         setStatus('thinking');setMessage('');lastRequest.current=Date.now();
         const vocabulary=normalizeTags(latest.current.list.filter(row=>!row.note?.trashedAt&&!row.note?.aiTagDisabled&&row.note?.importState!=='pending').flatMap(row=>allNoteTags(row.note)),80);
-        const response=await api('/api/ai/tags',{method:'POST',signal:request.signal,headers:{'Content-Type':'application/json','X-Kaeru-Account':accountId},body:botJSON({title:source.title,text:source.text,category:source.category,manualTags:normalizeTags(record.content.note?.tags,50),vocabulary})},65000);
+        const response=await api('/api/ai/tags',{method:'POST',signal:request.signal,headers:{'X-Kaeru-Account':accountId},body:botForm({title:source.title,text:source.text,category:source.category,manualTags:normalizeTags(record.content.note?.tags,50),vocabulary})},65000);
         const result=await response.json() as {tags?:unknown};
         if(!Array.isArray(result.tags))throw new Error('AIタグの形式が不正です');
         if(!active.current||!live.current||request.signal.aborted||bulkActive.current||noteSyncPaused()||loadOfflineWorkspace(accountId).pending.length)return;

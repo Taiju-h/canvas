@@ -3,6 +3,9 @@ import type {NoteIndex,NoteMeta,NoteRecord} from './notes';
 /** AI metadata is separate from user-maintained classification. */
 export function wellFormedBotText(value:string){return value.replace(/[\uD800-\uDFFF]/gu,'�');}
 export function botJSON(value:unknown){return JSON.stringify(value,(_key,item)=>typeof item==='string'?wellFormedBotText(item):item);}
+/** PHP parses the form before the session lock is released; the JSON envelope
+ * stays lossless and private in the POST body (not in the URL or headers). */
+export function botForm(value:unknown){return new URLSearchParams({payload:botJSON(value)});}
 export function tagKey(value:string){return value.normalize('NFKC').trim().toLocaleLowerCase();}
 export function normalizeTags(values:unknown,limit=8):string[]{
   if(!Array.isArray(values))return[];

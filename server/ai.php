@@ -52,6 +52,60 @@ function kn_ai_auth(): void
     if (!canvas_current_actor()) canvas_json(['error'=>'ログインが必要です'],401);
     if (!canvas_csrf_valid()) canvas_json(['error'=>'セッションを更新してください'],403);
 }
+/** Accept both the current form envelope and legacy raw JSON. Never log or
+ * return the payload, since it can contain credentials or private note text. */
+function kn_ai_request_error(string $code,string $message,int $status=400): never
+{
+    error_log('KaeruNote BOT request rejected: '.$code.'; Content-Length='.(int)($_SERVER['CONTENT_LENGTH'] ?? 0));
+    canvas_json(['error'=>$message.'（'.$code.'）','code'=>$code],$status);
+    exit;
+}
+/** Old WebViews can split an emoji at a UTF-16 slice boundary. Normalise only
+ * an isolated JSON Unicode surrogate, never a valid pair or a literal \u. */
+function kn_ai_repair_surrogates(string $raw): string
+{
+    $out='';$size=strlen($raw);
+    for($i=0;$i<$size;){
+        if($raw[$i]!==chr(92)||$i+1>=$size){$out.=$raw[$i++];continue;}
+        if($raw[$i+1]!=='u'||$i+5>=$size||!ctype_xdigit(substr($raw,$i+2,4))){
+            $out.=substr($raw,$i,2);$i+=2;continue;
+        }
+        $unit=hexdec(substr($raw,$i+2,4));
+        if($unit>=0xD800&&$unit<=0xDBFF){
+            $low=$i+11<$size&&substr($raw,$i+6,2)===chr(92).'u'&&ctype_xdigit(substr($raw,$i+8,4))
+                ?hexdec(substr($raw,$i+8,4)):0;
+            if($low>=0xDC00&&$low<=0xDFFF){$out.=substr($raw,$i,12);$i+=12;continue;}
+            $out.=chr(92).'ufffd';
+        }elseif($unit>=0xDC00&&$unit<=0xDFFF)$out.=chr(92).'ufffd';
+        else $out.=substr($raw,$i,6);
+        $i+=6;
+    }
+    return $out;
+}
+function kn_ai_decode_body(string $raw): array
+{
+    $raw=ltrim($raw);
+    if($raw==='')kn_ai_request_error('BOT-REQ-EMPTY','サーバーに送信内容が届きませんでした。オンライン接続・アプリの更新を確認してください');
+    if($raw[0]!=='{')kn_ai_request_error('BOT-REQ-OBJECT','BOTの送信形式が正しくありません。アプリを更新してください');
+    $body=json_decode($raw,true,512,JSON_INVALID_UTF8_SUBSTITUTE);
+    if(json_last_error()===JSON_ERROR_UTF16)$body=json_decode(kn_ai_repair_surrogates($raw),true,512,JSON_INVALID_UTF8_SUBSTITUTE);
+    if(!is_array($body))kn_ai_request_error('BOT-REQ-JSON','BOTの送信データを読み取れませんでした。アプリを更新して再試行してください');
+    return $body;
+}
+function kn_ai_read_body(): array
+{
+    if((int)($_SERVER['CONTENT_LENGTH'] ?? 0)>8500000)kn_ai_request_error('BOT-REQ-SIZE','BOTの送信データが大きすぎます',413);
+    $type=strtolower(trim(explode(';',(string)($_SERVER['CONTENT_TYPE'] ?? ''),2)[0]));
+    if($type==='application/x-www-form-urlencoded'){
+        $raw=$_POST['payload'] ?? '';
+        if(!is_string($raw))kn_ai_request_error('BOT-REQ-FORM','BOTの送信形式が正しくありません');
+    }else{
+        $raw=file_get_contents('php://input',false,null,0,8500001);
+        if($raw===false)kn_ai_request_error('BOT-REQ-READ','サーバーで送信内容を読み取れませんでした');
+    }
+    if(strlen($raw)>8500000)kn_ai_request_error('BOT-REQ-SIZE','BOTの送信データが大きすぎます',413);
+    return kn_ai_decode_body($raw);
+}
 function kn_ai_rate_limit(): void
 {
     $now=time();
@@ -79,7 +133,7 @@ function kn_ai_credentials(PDO $db,string $actor): void
     kn_ai_auth();
     $localhost=in_array($_SERVER['REMOTE_ADDR'] ?? '',['127.0.0.1','::1'],true)&&preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/D',(string)($_SERVER['HTTP_HOST'] ?? ''));
     if(!$localhost&&(empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'))canvas_json(['error'=>'HTTPSでBOT設定を開いてください'],400);
-    $body=canvas_body();$action=$body['action'] ?? '';
+    $body=kn_ai_read_body();$action=$body['action'] ?? '';
     // Bind an explicit UI operation to the account whose settings were opened.
     if(array_key_exists('accountId',$body)&&$body['accountId']!==$actor)canvas_json(['error'=>'利用者が変わりました。BOT設定を開き直してください'],409);
     if($action==='delete'){
@@ -87,12 +141,18 @@ function kn_ai_credentials(PDO $db,string $actor): void
         canvas_json(kn_ai_status($db,$actor));
     }
     if($action==='test'){
+        if(array_key_exists('probe',$body)&&$body['probe']!=='KaeruNote 日本語🐸')kn_ai_request_error('BOT-REQ-PROBE','日本語の送信テストを確認できませんでした');
         $key=kn_ai_guard($db,$actor);
-        // Test only the stored key. Failure is independent of, and never deletes, the saved setting.
-        kn_ai_request($key,'responses',[
-            'model'=>kn_ai_tag_model(),'input'=>'Reply only OK.','max_output_tokens'=>32,'store'=>false
+        // Check the same structured-response contract used by normal BOT calls.
+        // Verify the synthetic Japanese/emoji transport probe before spending API calls.
+        $response=kn_ai_request($key,'responses',[
+            'model'=>kn_ai_tag_model(),'input'=>'Return JSON with ok set to true.',
+            'text'=>kn_ai_json_format('kaerunote_connection_test',['ok'=>['type'=>'boolean']]),
+            'max_output_tokens'=>400,'store'=>false
         ],false,20);
-        canvas_json(['connected'=>true]);
+        $result=kn_ai_structured_result($response);
+        if(($result['ok'] ?? null)!==true)canvas_json(['error'=>'OpenAI接続テストの応答が正しくありません'],502);
+        canvas_json(['connected'=>true,'transport'=>true]);
     }
     if($action!=='save')canvas_json(['error'=>'操作が不正です'],400);
     $key=is_string($body['key'] ?? null)?trim($body['key']):'';
@@ -208,9 +268,8 @@ function kn_ai_tag_strings(mixed $raw,int $limit): array
     }
     return $result;
 }
-function kn_ai_auto_tags(string $key): void
+function kn_ai_auto_tags(string $key,array $body): void
 {
-    $body=canvas_body();
     if(!is_array($body)||!is_string($body['text'] ?? null)||!is_string($body['title'] ?? null))
         canvas_json(['error'=>'自動タグの入力が不正です'],400);
     $text=trim($body['text']);
@@ -244,9 +303,8 @@ PROMPT;
 /** Explicit retrieval: expand the question, then answer only from bounded candidate excerpts.
  * The client selects the account's current local index; no database-wide note export.
  */
-function kn_ai_search(string $key,string $actor): void
+function kn_ai_search(string $key,string $actor,array $body): void
 {
-    $body=canvas_body();
     if(($body['accountId'] ?? null)!==$actor)canvas_json(['error'=>'利用者が変わりました。BOTを開き直してください'],409);
     $phase=$body['phase'] ?? '';
     $question=is_string($body['question'] ?? null)?trim($body['question']):'';
@@ -312,9 +370,15 @@ PROMPT;
 function kn_ai_action(PDO $db,string $actor,string $action): void
 {
     if ($action==='credentials')kn_ai_credentials($db,$actor);
+    if (!in_array($action,['search','tags','transcribe','organize','related'],true))canvas_json(['error'=>'AI操作が見つかりません'],404);
+    kn_ai_auth();
+    // Read the request once while the PHP session is still open. No malformed
+    // request consumes an AI rate-limit slot or gets as far as the provider.
+    $body=$action==='transcribe'?[]:kn_ai_read_body();
+    if(array_key_exists('accountId',$body)&&$body['accountId']!==$actor)canvas_json(['error'=>'利用者が変わりました。BOTを開き直してください'],409);
     $key=kn_ai_guard($db,$actor);
-    if ($action==='search')kn_ai_search($key,$actor);
-    if ($action==='tags')kn_ai_auto_tags($key);
+    if ($action==='search')kn_ai_search($key,$actor,$body);
+    if ($action==='tags')kn_ai_auto_tags($key,$body);
     if ($action==='transcribe'){
         $file=$_FILES['audio'] ?? null;
         if (!is_array($file)||($file['error'] ?? -1)!==UPLOAD_ERR_OK||
@@ -332,8 +396,6 @@ function kn_ai_action(PDO $db,string $actor,string $action): void
         ],true);
         canvas_json(['text'=>(string)($result['text'] ?? '')]);
     }
-    if (!in_array($action,['organize','related'],true)) canvas_json(['error'=>'AI操作が見つかりません'],404);
-    $body=canvas_body();
     $id=(string)($body['id'] ?? '');
     if (!preg_match('/^[a-f0-9]{32}$/D',$id)) canvas_json(['error'=>'メモIDが不正です'],400);
     $q=$db->prepare('SELECT title,content_json FROM canvas_documents WHERE id = ? AND owner_id = ? LIMIT 1');

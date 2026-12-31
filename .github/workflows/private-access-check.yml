@@ -1,10 +1,10 @@
 name: Personal device access
 on:
   pull_request:
-    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', 'tests/device-links-api.mjs', 'sql/schema.mysql.sql', '.github/workflows/private-access-check.yml']
+    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', 'tests/ai-*', 'tests/device-links-api.mjs', 'sql/schema.mysql.sql', '.github/workflows/private-access-check.yml']
   push:
     branches: [main]
-    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', 'tests/device-links-api.mjs', 'sql/schema.mysql.sql', '.github/workflows/private-access-check.yml']
+    paths: ['server/**', 'public/canvas/*.php', 'bin/personal-access.php', 'tests/private-access*', 'tests/ai-*', 'tests/device-links-api.mjs', 'sql/schema.mysql.sql', '.github/workflows/private-access-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,6 +33,11 @@ jobs:
         run: |
           for file in server/*.php public/canvas/*.php bin/personal-access.php tests/private-access-*.php; do php -l "$file"; done
           php bin/personal-access.php help
+      - name: BOT PHP HTTP and structured response regressions
+        run: |
+          php tests/ai-credentials.php
+          php tests/ai-structured.php
+          node --test tests/ai-request-http.mjs
       - name: Real PHP and MySQL access boundary regression
         env:
           CANVAS_PRIVATE_TEST_DB: '1'

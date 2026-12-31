@@ -1,5 +1,5 @@
 import {fetchWithTimeout} from './network';
-import {botJSON} from './auto-tags';
+import {botForm} from './auto-tags';
 import {privateAccessKnown,type Session} from './offline-session';
 
 export type KeyStatus={configured:boolean;personal:boolean;server:boolean};
@@ -40,11 +40,11 @@ export async function loadBotCredentials(accountId:string):Promise<KeyStatus>{
 export async function changeBotCredentials(accountId:string,operation:Action):Promise<KeyStatus|{connected:true}>{
   const session=await authorizedSession(accountId);
   const result=await readJSON(await fetchWithTimeout(endpoint('/api/ai/credentials'),{
-    method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken!},
-    body:JSON.stringify({...operation,accountId})
+    method:'POST',credentials:'same-origin',cache:'no-store',headers:{'X-CSRF-Token':session.csrfToken!},
+    body:botForm({...operation,accountId,...(operation.action==='test'?{probe:'KaeruNote 日本語🐸'}:{})})
   },30000));
   if(operation.action==='test'){
-    if(result.connected!==true)throw new Error('接続テスト結果を確認できませんでした。キーの保存状態は変更していません');
+    if(result.connected!==true||result.transport!==true)throw new Error('接続テスト結果を確認できませんでした。サーバーを更新してください。キーの保存状態は変更していません');
     return {connected:true};
   }
   const status=statusOf(result);
@@ -56,9 +56,14 @@ export async function changeBotCredentials(accountId:string,operation:Action):Pr
 /** Explicit BOT search gets a fresh account-bound session even during offline-first startup. */
 export async function requestBotSearch(accountId:string,payload:Record<string,unknown>,signal:AbortSignal):Promise<Record<string,unknown>>{
   const session=await authorizedSession(accountId,signal);
-  return readJSON(await fetchWithTimeout(endpoint('/api/ai/search'),{
-    method:'POST',credentials:'same-origin',cache:'no-store',signal,
-    headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken!},
-    body:botJSON({...payload,accountId})
-  },65000));
+  try{
+    return await readJSON(await fetchWithTimeout(endpoint('/api/ai/search'),{
+      method:'POST',credentials:'same-origin',cache:'no-store',signal,
+      headers:{'X-CSRF-Token':session.csrfToken!,'X-Kaeru-Account':accountId},
+      body:botForm({...payload,accountId})
+    },65000));
+  }catch(error){
+    if(signal.aborted)throw error;
+    throw new Error((payload.phase==='expand'?'検索語の生成：':'関連メモの解析：')+(error instanceof Error?error.message:'通信に失敗しました'));
+  }
 }

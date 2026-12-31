@@ -66,7 +66,7 @@ export default function BotSettings({accountId,bot,onClose,onChanged}:{accountId
       <div className="notes-dialog-actions"><button type="submit" className="notes-primary" disabled={busy||processing||!hasInput}>{busy?'処理中…':'APIキーを保存'}</button></div>
     </form>
     <p>キーはサーバーで暗号化保存します。</p>
-    {status?.configured&&<><button disabled={busy||processing} onClick={()=>void change('test')}>接続テスト</button><p>OpenAI接続：{connection==='connected'?'成功':connection==='failed'?'失敗':'未確認'}。接続テストには少量のAPI利用料がかかる場合があります。</p></>}
+    {status?.configured&&<><button disabled={busy||processing} onClick={()=>void change('test')}>接続テスト</button><p>OpenAI接続：{connection==='connected'?'成功':connection==='failed'?'失敗':'未確認'}。接続テストでは日本語の送信形式とAI応答を確認します。少量のAPI利用料がかかる場合があります。</p></>}
     {status?.personal&&<button disabled={busy||processing} onClick={()=>void change('delete')}>登録したAPIキーを削除</button>}
     {status===null&&!busy&&<button onClick={()=>void load()}>登録状態を再確認</button>}
     <hr/>

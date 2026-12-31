@@ -16,7 +16,7 @@ if ($path === '/api/device-links') kn_link_api($method);
 // editing. Reject a cookie/session change in a different tab before any read
 // or write. Existing clients and explicitly authorized shared links still work.
 if (isset($_SERVER['HTTP_X_KAERU_ACCOUNT']) &&
-    ($path === '/api/ai/tags' || $path === '/api/note-workspace' || $path === '/api/notes-index' || $path === '/api/documents' || str_starts_with($path, '/api/documents/'))) {
+    ($path === '/api/ai/tags' || $path === '/api/ai/search' || $path === '/api/note-workspace' || $path === '/api/notes-index' || $path === '/api/documents' || str_starts_with($path, '/api/documents/'))) {
     $expected = (string)$_SERVER['HTTP_X_KAERU_ACCOUNT'];
     $actor = canvas_current_actor();
     if ($actor === null || !hash_equals($actor, $expected)) {
