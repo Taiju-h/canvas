@@ -286,3 +286,11 @@
 .notes-sidebar .kn-file-filter-strip[role=tablist]>button{font-size:11px;padding:4px 6px;gap:3px}
 .notes-sidebar .kn-file-filter-strip[role=tablist]>button svg{display:none}
 @media(max-width:600px){.kn-startup-history .kn-file-filter-strip[role=tablist]>button{font-size:11px;padding:4px 6px;gap:3px}.kn-startup-history .kn-file-filter-strip[role=tablist]>button svg{display:none}}
+
+.kn-bulk-tags{border:1px solid #dfd4bf;border-radius:9px;padding:12px 14px;margin:14px 0;background:#f8f4eb}
+.kn-bulk-tags h3{font-size:15px;margin:0;color:#615034}
+.kn-bulk-tags p{margin:7px 0}
+.kn-bulk-progress{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;font-size:13px}
+.kn-bulk-progress progress{width:100%;accent-color:#a77b2d}
+.kn-bulk-progress p{grid-column:1/-1;margin:0}
+.notes-app .kn-bulk-home-status{color:#826226;justify-content:flex-start;background:#f2e9d6;font-size:12px;width:100%;text-align:left;margin:8px 0}

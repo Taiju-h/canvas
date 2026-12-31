@@ -8,6 +8,9 @@ export default function BotSettings({accountId,bot,onClose,onChanged}:{accountId
   const [connection,setConnection]=useState<'unknown'|'connected'|'failed'>('unknown');
   const input=useRef<HTMLInputElement>(null),alive=useRef(true);
   const [hasInput,setHasInput]=useState(false);
+  const processing=bot.bulkStatus==='preparing'||bot.bulkStatus==='running';
+  const remaining=bot.bulk?.remaining.length||0;
+  const done=(bot.bulk?.applied||0)+(bot.bulk?.skipped||0);
   function notify(text:string,failed=false){if(alive.current){setMessage(text);setError(failed);}}
   async function load(){
     setBusy(true);notify('');
@@ -46,16 +49,28 @@ export default function BotSettings({accountId,bot,onClose,onChanged}:{accountId
     <p role="status"><strong>{status===null?(busy?'登録状態を確認中…':'登録状態を確認できません'):status.personal?'APIキー登録済み':status.configured?'サーバーのAPIキーを使用中':'APIキー未登録'}</strong></p>
     {status?.personal&&<p>保存したキーは安全のため表示しません。再入力は不要です。</p>}
     {message&&<p className={error?'kn-home-error':'kn-bot-status'} role={error?'alert':'status'}>{message}</p>}
+    <div className="kn-bulk-tags">
+      <h3>既存メモのタグを付け直す</h3>
+      <p>手動タグは残し、AIタグを再生成します。従来のタグがないメモも対象です。</p>
+      {bot.bulkStatus==='preparing'&&<p role="status">全メモの一覧を取得中…</p>}
+      {bot.bulk&&<div role="status" className="kn-bulk-progress"><progress aria-label="一括タグ付けの進捗" max={Math.max(1,done+remaining)} value={done}/><strong>{done}/{done+remaining}件</strong><p>端末保存 {bot.bulk.applied}件・対象外または変更中 {bot.bulk.skipped}件・残り {remaining}件</p></div>}
+      {bot.bulkStatus==='complete'&&<p>処理完了。端末保存したタグは通常の同期でサーバーにも反映されます。</p>}
+      {bot.bulkMessage&&<p role="status">{bot.bulkMessage}</p>}
+      <div className="notes-dialog-actions">
+        {processing?<button onClick={()=>bot.pauseBulk()}>一時停止</button>:remaining>0?<><button className="notes-primary" disabled={busy||bot.bulkWorking||!status?.configured} onClick={bot.resumeBulk}>残りを再開</button><button disabled={bot.bulkWorking} onClick={bot.discardBulk}>残りを終了</button></>:<button className="notes-primary" disabled={busy||bot.bulkWorking||!status?.configured} onClick={()=>void bot.startBulk()}>全メモをAIで再タグ付け</button>}
+      </div>
+      <p>API利用料がかかる場合があります。アプリを開いている間に順次処理します。</p>
+    </div>
     <form autoComplete="off" onSubmit={e=>{e.preventDefault();void change('save');}}>
-      <label>OpenAI APIキー<input ref={input} type="password" aria-label="OpenAI APIキー" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={status?.personal?'変更する場合のみ貼り付け':'sk-…'} maxLength={2051} disabled={busy} onChange={e=>setHasInput(!!e.target.value.trim())}/></label>
-      <div className="notes-dialog-actions"><button type="submit" className="notes-primary" disabled={busy||!hasInput}>{busy?'処理中…':'APIキーを保存'}</button></div>
+      <label>OpenAI APIキー<input ref={input} type="password" aria-label="OpenAI APIキー" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={status?.personal?'変更する場合のみ貼り付け':'sk-…'} maxLength={2051} disabled={busy||processing} onChange={e=>setHasInput(!!e.target.value.trim())}/></label>
+      <div className="notes-dialog-actions"><button type="submit" className="notes-primary" disabled={busy||processing||!hasInput}>{busy?'処理中…':'APIキーを保存'}</button></div>
     </form>
     <p>キーはサーバーで暗号化保存します。</p>
-    {status?.configured&&<><button disabled={busy} onClick={()=>void change('test')}>接続テスト</button><p>OpenAI接続：{connection==='connected'?'成功':connection==='failed'?'失敗':'未確認'}。接続テストには少量のAPI利用料がかかる場合があります。</p></>}
-    {status?.personal&&<button disabled={busy} onClick={()=>void change('delete')}>登録したAPIキーを削除</button>}
+    {status?.configured&&<><button disabled={busy||processing} onClick={()=>void change('test')}>接続テスト</button><p>OpenAI接続：{connection==='connected'?'成功':connection==='failed'?'失敗':'未確認'}。接続テストには少量のAPI利用料がかかる場合があります。</p></>}
+    {status?.personal&&<button disabled={busy||processing} onClick={()=>void change('delete')}>登録したAPIキーを削除</button>}
     {status===null&&!busy&&<button onClick={()=>void load()}>登録状態を再確認</button>}
     <hr/>
-    <button disabled={busy||(!status?.configured&&!bot.enabled)} aria-pressed={bot.enabled} onClick={()=>bot.enable(!bot.enabled)}><Sparkles size={16}/>{bot.enabled?'自動タグを停止':'自動タグを有効にする'}</button>
+    <button disabled={busy||processing||(!status?.configured&&!bot.enabled)} aria-pressed={bot.enabled} onClick={()=>bot.enable(!bot.enabled)}><Sparkles size={16}/>{bot.enabled?'自動タグを停止':'自動タグを有効にする'}</button>
     <p>入力が止まった間にBOTがタグを考えます。手動タグは上書きしません。</p>
   </section></div>;
 }

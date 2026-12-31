@@ -114,11 +114,11 @@ export function indexOf(record: NoteRecord): NoteIndex {
   const { sourceMarkdown: _, organizationLog: __, ...note } = record.content.note || { category: '', tags: [] };
   return { id: record.id, title: record.title, revision: record.revision, updated_at: record.updated_at, note, excerpt: text.slice(0,160), searchText: text };
 }
-export async function api(path: string, init: RequestInit = {}) {
+export async function api(path: string, init: RequestInit = {}, timeout=30000) {
   if(!networkAvailable())throw new Error('端末に保存しています。サーバーとの同期にはオンライン接続を確認してください');
   const headers = new Headers(init.headers);
   if (init.method && !['GET','HEAD'].includes(init.method)) headers.set('X-CSRF-Token', window.CanvasCsrf || '');
-  const response = await fetchWithTimeout(API + encodeURIComponent(path), { ...init, headers, credentials: 'same-origin', cache: 'no-store' },30000);
+  const response = await fetchWithTimeout(API + encodeURIComponent(path), { ...init, headers, credentials: 'same-origin', cache: 'no-store' },timeout);
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
     const error = new Error(result.error || `通信エラー (${response.status})`) as Error & { status: number };

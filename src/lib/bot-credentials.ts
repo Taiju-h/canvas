@@ -1,4 +1,5 @@
 import {fetchWithTimeout} from './network';
+import {botJSON} from './auto-tags';
 import {privateAccessKnown,type Session} from './offline-session';
 
 export type KeyStatus={configured:boolean;personal:boolean;server:boolean};
@@ -58,6 +59,6 @@ export async function requestBotSearch(accountId:string,payload:Record<string,un
   return readJSON(await fetchWithTimeout(endpoint('/api/ai/search'),{
     method:'POST',credentials:'same-origin',cache:'no-store',signal,
     headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken!},
-    body:JSON.stringify({...payload,accountId})
-  },45000));
+    body:botJSON({...payload,accountId})
+  },65000));
 }

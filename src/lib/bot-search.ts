@@ -1,5 +1,5 @@
 import type {NoteIndex} from './notes';
-import {allNoteTags} from './auto-tags';
+import {allNoteTags,wellFormedBotText} from './auto-tags';
 
 export const BOT_SEARCH_LIMIT=24;
 export type BotCandidate={id:string;ref:number;title:string;category:string;tags:string[];excerpt:string;updatedAt:number};
@@ -39,10 +39,10 @@ export function botTerms(question:string,expanded:unknown=[]):string[]{
   return result.slice(0,28);
 }
 function snippet(text:string,terms:string[],weights:Map<string,number>):string{
-  const clean=text.trim();
+  const clean=wellFormedBotText(text.trim());
   if(clean.length<=900)return clean;
   const normalized=fold(clean),hits=terms.flatMap(t=>{const p=normalized.indexOf(t);return p<0?[]:[{p,w:weights.get(t)||1}];}).sort((a,b)=>b.w-a.w);
-  if(!hits.length)return clean.slice(0,900);
+  if(!hits.length)return wellFormedBotText(clean.slice(0,900));
   // Select windows around rare matches, including matches far from the beginning.
   const windows:{start:number;end:number}[]=[];
   for(const h of hits){
@@ -51,7 +51,7 @@ function snippet(text:string,terms:string[],weights:Map<string,number>):string{
     const start=Math.max(0,h.p-105),end=Math.min(clean.length,start+285);
     windows.push({start,end});
   }
-  return windows.sort((a,b)=>a.start-b.start).map(w=>(w.start?'…':'')+clean.slice(w.start,w.end)+(w.end<clean.length?'…':'')).join('\n').slice(0,900);
+  return wellFormedBotText(windows.sort((a,b)=>a.start-b.start).map(w=>(w.start?'…':'')+clean.slice(w.start,w.end)+(w.end<clean.length?'…':'')).join('\n').slice(0,900));
 }
 export function rankBotNotes(rows:NoteIndex[],terms:string[],limit=BOT_SEARCH_LIMIT):BotCandidate[]{
   const items=eligibleBotNotes(rows).map(row=>{

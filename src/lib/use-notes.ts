@@ -10,7 +10,7 @@ import {inCategory,movedCategory} from './note-organization';
 import {loadOfflineWorkspace} from './offline-workspace';
 import {noteSyncPaused} from './note-sync-pause';
 import {isIdleFor} from './idle-sync';
-import {automaticTags,buildTagSource,editFileTags,type FileTagEdit} from './auto-tags';
+import {retagMetadata,buildTagSource,editFileTags,type FileTagEdit} from './auto-tags';
 import {plainText} from './notes';
 import type {CategoryOperation} from '../components/note-categories';
 
@@ -277,7 +277,7 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     if(!synced.current.has(cached.id)&&cached.baseRevision!==undefined) synced.current.set(cached.id,{content:normalizeNote(cached.base as NoteDoc),title:cached.baseTitle??cached.title,revision:cached.baseRevision});
   }
   async function persistPending(){await localJobs.current;}
-  async function readForExport(requestedId:string,knownRevision?:number):Promise<NoteRecord>{
+  async function readForExport(requestedId:string,knownRevision?:number,signal?:AbortSignal):Promise<NoteRecord>{
     if(shared)throw new Error('共有リンクでは所有者の全データを取り出せません');
     const id=promoted.current.get(requestedId)||requestedId;
     await persistPending();
@@ -285,7 +285,8 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     if(cached?.accountId===accountId){restoreBase(cached);if(!latest||!latest.dirty&&(cached.dirty||cached.revision>latest.revision))latest={...cached,content:normalizeNote(cached.content)};}
     if(latest&&(latest.dirty||id.startsWith('local-')||!networkAvailable()||latest.revision>=(knownRevision??list.find(n=>n.id===id)?.revision??Infinity)))return latest;
     if(!networkAvailable()||id.startsWith('local-'))throw new Error('この端末に未取得のページがあります。接続中に取り出すか、取得済みのページを選んでください');
-    const remote=await(await documentApi('/api/documents/'+id)).json() as NoteRecord;
+    const remote=await(await documentApi('/api/documents/'+id,{signal})).json() as NoteRecord;
+    signal?.throwIfAborted();
     const current=records.current.get(id)||latest;
     if(current&&(current.dirty||current.revision>remote.revision))return current;
     const next={...remote,content:normalizeNote(remote.content),accountId,dirty:false};
@@ -303,16 +304,22 @@ export function useNotes(accountId: string, sharedAccess?:SharedAccess) {
     restoreBase(cached);
     return {...cached,content:normalizeNote(cached.content)};
   }
-  async function applyAutoTags(requestedId:string,basis:string,values:unknown,allowed:()=>boolean){
-    const loaded=await readForAutoTags(requestedId);
+  async function applyAutoTags(requestedId:string,basis:string,values:unknown,allowed:()=>boolean,force=false,prepared?:NoteRecord){
+    if(shared)return false;
+    const cached=await readForAutoTags(requestedId);
+    const loaded=cached&&(!prepared||cached.dirty||cached.revision>=prepared.revision)?cached:prepared;
     if(!loaded||!allowed())return false;
     const id=promoted.current.get(loaded.id)||loaded.id;
-    const latest=records.current.get(id)||loaded;
+    const current=records.current.get(id);
+    // A bulk job may have fetched a previously uncached/newer server document.
+    // Never overwrite an older active editor or a concurrent local edit.
+    if(current&&active.current===id&&!current.dirty&&current.revision<loaded.revision)return false;
+    const latest=current&&(current.dirty||current.revision>=loaded.revision)?current:loaded;
     const meta=latest.content.note||{category:'',tags:[]};
     const source=buildTagSource(latest,plainText);
-    if(!source||source.basis!==basis||meta.aiTagDisabled||blocked.current.has(id)||!allowed())return false;
-    if(meta.aiTagBasis===basis)return true;
-    const next={...latest,id,content:{...latest.content,note:{...meta,aiTags:automaticTags(meta,values),aiTagBasis:basis}},dirty:true};
+    if(!source||source.basis!==basis||meta.aiTagDisabled||blocked.current.has(id)||!allowed()||noteSyncPaused()||loadOfflineWorkspace(accountId).pending.length)return false;
+    if(!force&&meta.aiTagBasis===basis)return true;
+    const next={...latest,id,content:{...latest.content,note:retagMetadata(meta,basis,values,force)},dirty:true};
     // Only bot metadata is changed. Manual tags and the newest body/geometry remain untouched.
     show(next);await persist(next);
     clearTimeout(timers.current.get(id));timers.current.set(id,setTimeout(()=>void save(id),700));

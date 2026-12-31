@@ -49,3 +49,34 @@ test('manual edits preserve group and unrelated metadata; removed tags stay excl
  assert.throws(()=>parseManualTags('長'.repeat(81)),/80/);
  assert.throws(()=>parseManualTags(Array.from({length:51},(_,i)=>'tag'+i).join(',')),/50/);
 });
+
+test('bulk job includes already-tagged and never-tagged notes, but excludes private, pending and trash',async()=>{
+ const {createBulkTagJob,advanceBulkTagJob,restoreBulkTagJob}=await import('../src/lib/auto-tags.ts');
+ const id=n=>n.toString(16).padStart(32,'0');
+ const row=(n,note={},revision=1)=>({id:id(n),revision,note});
+ const job=createBulkTagJob([row(1,{aiTags:['古いタグ'],aiTagBasis:'same'}),row(2),row(3,{aiTagDisabled:true}),row(4,{trashedAt:'now'}),row(5,{importState:'pending'}),row(2,{},3)]);
+ assert.deepEqual(job.remaining,[{id:id(1),revision:1},{id:id(2),revision:3}]);
+ const checkpoint=advanceBulkTagJob(job,id(1),true);
+ assert.deepEqual(restoreBulkTagJob(JSON.parse(JSON.stringify(checkpoint))),checkpoint);
+ assert.equal(advanceBulkTagJob(checkpoint,id(1),true),checkpoint);
+ assert.deepEqual(advanceBulkTagJob(checkpoint,id(2),false),{remaining:[],applied:1,skipped:1});
+ assert.equal(restoreBulkTagJob({remaining:[{id:'bad',revision:1}],applied:0,skipped:0}),null);
+ assert.equal(restoreBulkTagJob({remaining:[],applied:-1,skipped:0}),null);
+ assert.ok(!JSON.stringify(job).includes('古いタグ'),'checkpoint contains no note data');
+});
+test('explicit re-tagging replaces stale AI tags even if the basis is unchanged',async()=>{
+ const {retagMetadata}=await import('../src/lib/auto-tags.ts');
+ const original={category:'仕事',tags:['手動'],aiTags:['古いAI'],aiTagBasis:'same',aiTagExcluded:['除外'],pinned:true};
+ assert.equal(retagMetadata(original,'same',['新しいAI']),original);
+ const next=retagMetadata(original,'same',['新しいAI','除外','手動'],true);
+ assert.deepEqual(next,{...original,aiTags:['新しいAI']});
+ assert.deepEqual(original.aiTags,['古いAI']);
+});
+test('BOT JSON requests never contain isolated UTF-16 surrogates rejected by PHP JSON decoding',async()=>{
+ const {botJSON,wellFormedBotText}=await import('../src/lib/auto-tags.ts');
+ const broken='文章\ud83d',valid='🐸';
+ const payload=botJSON({text:broken,history:[{answer:valid}],tags:['\udc38']});
+ assert.doesNotMatch(payload,/\\ud[89ab][0-9a-f]{2}|\\ud[cdef][0-9a-f]{2}/i);
+ assert.deepEqual(JSON.parse(payload),{text:'文章�',history:[{answer:valid}],tags:['�']});
+ assert.equal(wellFormedBotText(valid),valid);
+});

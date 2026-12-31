@@ -1,6 +1,8 @@
-import type {NoteMeta,NoteRecord} from './notes';
+import type {NoteIndex,NoteMeta,NoteRecord} from './notes';
 
 /** AI metadata is separate from user-maintained classification. */
+export function wellFormedBotText(value:string){return value.replace(/[\uD800-\uDFFF]/gu,'�');}
+export function botJSON(value:unknown){return JSON.stringify(value,(_key,item)=>typeof item==='string'?wellFormedBotText(item):item);}
 export function tagKey(value:string){return value.normalize('NFKC').trim().toLocaleLowerCase();}
 export function normalizeTags(values:unknown,limit=8):string[]{
   if(!Array.isArray(values))return[];
@@ -23,6 +25,9 @@ export function automaticTags(meta:NoteMeta|undefined,values:unknown):string[]{
   const manual=new Set(normalizeTags(meta?.tags,50).map(tagKey)),excluded=new Set(normalizeTags(meta?.aiTagExcluded,100).map(tagKey));
   return normalizeTags(values).filter(tag=>!manual.has(tagKey(tag))&&!excluded.has(tagKey(tag)));
 }
+export function retagMetadata(meta:NoteMeta,basis:string,tags:unknown,force=false):NoteMeta{
+  return !force&&meta.aiTagBasis===basis?meta:{...meta,aiTags:automaticTags(meta,tags),aiTagBasis:basis};
+}
 export type AutoTagSource={title:string;text:string;category:string;basis:string};
 /** A deterministic change detector; not a security hash or credential. */
 export function tagBasis(title:string,text:string,category:string){
@@ -37,9 +42,9 @@ export function buildTagSource(record:Pick<NoteRecord,'title'|'content'>,plainTe
   const title=record.title.trim(),category=doc.note?.category||'';
   // Blank/new notes and extremely short fragments do not use a paid API call.
   if(text.replace(/\s/gu,'').length<3)return null;
-  const limited=text.slice(0,16000);
+  const limited=wellFormedBotText(text.slice(0,16000));
   // Basis uses all text: editing beyond the API window still invalidates an old result.
-  return{title:title.slice(0,160),text:limited,category:category.slice(0,200),basis:tagBasis(title,text,category)};
+  return{title:wellFormedBotText(title.slice(0,160)),text:limited,category:wellFormedBotText(category.slice(0,200)),basis:tagBasis(title,text,category)};
 }
 export type TagQueueEntry={id:string;basis:string};
 export function enqueueTag(queue:TagQueueEntry[],entry:TagQueueEntry):TagQueueEntry[]{
@@ -106,4 +111,28 @@ export function editFileTags(meta:NoteMeta,edit:FileTagEdit):NoteMeta{
     .filter(tag=>!keys.has(tagKey(tag))).slice(-100);
   const aiTags=(meta.aiTags||[]).filter(tag=>!keys.has(tagKey(tag))&&!removed.has(tagKey(tag))&&!excluded.some(e=>tagKey(e)===tagKey(tag)));
   return {...meta,tags,aiTags,aiTagExcluded:excluded,organizationLog:[...(meta.organizationLog||[]).slice(-99),{at:new Date().toISOString(),category:meta.category,tags}]};
+}
+
+/** Explicit library-wide re-tagging. Only IDs/revisions and counters are persisted. */
+export type BulkTagEntry={id:string;revision:number};
+export type BulkTagJob={remaining:BulkTagEntry[];applied:number;skipped:number};
+export function createBulkTagJob(rows:Pick<NoteIndex,'id'|'revision'|'note'>[]):BulkTagJob{
+  const eligible=new Map<string,BulkTagEntry>();
+  for(const row of rows){
+    if(row.note?.trashedAt||row.note?.importState==='pending'||row.note?.aiTagDisabled)continue;
+    const previous=eligible.get(row.id);
+    if(!previous||previous.revision<row.revision)eligible.set(row.id,{id:row.id,revision:row.revision});
+  }
+  return {remaining:[...eligible.values()],applied:0,skipped:0};
+}
+export function advanceBulkTagJob(job:BulkTagJob,id:string,applied:boolean):BulkTagJob{
+  if(!job.remaining.some(row=>row.id===id))return job;
+  return {remaining:job.remaining.filter(row=>row.id!==id),applied:job.applied+Number(applied),skipped:job.skipped+Number(!applied)};
+}
+export function restoreBulkTagJob(value:unknown):BulkTagJob|null{
+  if(!value||typeof value!=='object')return null;
+  const job=value as BulkTagJob;
+  if(!Array.isArray(job.remaining)||!Number.isSafeInteger(job.applied)||job.applied<0||!Number.isSafeInteger(job.skipped)||job.skipped<0||
+    !job.remaining.every(row=>row&&/^(?:local-)?[a-f0-9]{32}$/i.test(row.id)&&Number.isSafeInteger(row.revision)&&row.revision>=0))return null;
+  return {remaining:job.remaining,applied:job.applied,skipped:job.skipped};
 }
